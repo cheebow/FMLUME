@@ -23,6 +23,22 @@ void operator delete (void* p, std::size_t) noexcept { std::free (p); }
 void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
 
 
+// Out of line and through volatile pointers, so that the calls are really made.
+bool fmtest::heapWatchSeesMalloc()
+{
+    int seen = 0;
+    {
+        AllocationScope scope;
+        void* volatile a = std::malloc (64);
+        void* volatile b = std::realloc (a, 4096);
+        std::free (b);
+        void* volatile c = std::calloc (4, 16);
+        std::free (c);
+        seen = scope.heapEvents();
+    }
+    return seen >= 5; // malloc, realloc, free, calloc, free
+}
+
 int main (int argc, char** argv)
 {
     const char* filter = argc > 1 ? argv[1] : nullptr;

@@ -40,6 +40,7 @@ Header::Header (Ctx& c) : ctx (c)
         out.onDoubleClick = [p] { setHostParam (*p, p->convertTo0to1 (0.0f)); };
     }
     out.textFromValueFunction = [] (double v) { return juce::String (std::abs (v) < 0.05 ? 0.0 : v, 1) + " dB"; }; // never "-0.0"
+    out.typedUnit = "dB";
     out.updateText();
     out.setTooltip ("Output level (Master Gain, host automatable). Double-click the slider = 0 dB, click the number to type a value. The line below shows the output meter.");
     addAndMakeVisible (out);

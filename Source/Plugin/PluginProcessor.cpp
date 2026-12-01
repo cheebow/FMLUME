@@ -1,6 +1,7 @@
 #include "Plugin/PluginProcessor.h"
 #include <limits>
 #include "Plugin/PluginEditor.h"
+#include "Core/NumberText.h"
 #include "Core/Templates.h"
 #include "Presets/PresetSerializer.h"
 #if FMLUME_HAS_FACTORY_DATA
@@ -13,6 +14,40 @@ namespace
 {
 using Layout = juce::AudioProcessorValueTreeState::ParameterLayout;
 
+// Text typed for a parameter (a host's value field, the editor's value boxes). The whole text must
+// be one number, optionally followed by the parameter's unit ("-6", "-6 dB", "50 %"): otherwise the
+// parameter keeps exactly the value it has. JUCE's default (String::getFloatValue) reads "abc" as 0
+// and "12abc" as 12, and "nan" as a value that then spreads into the engine (LEGACY-004).
+// Valid numbers give the same result as before: out-of-range values go to the end of the range.
+struct StrictFloatParameter final : public juce::AudioParameterFloat
+{
+    StrictFloatParameter (const juce::ParameterID& id, const juce::String& name, juce::NormalisableRange<float> r, float def,
+                          const juce::AudioParameterFloatAttributes& attributes, float typedScale)
+        : juce::AudioParameterFloat (id, name, r, def, attributes), scale (typedScale) {}
+    float getValueForText (const juce::String& text) const override
+    {
+        const auto typed = fmlume::text::parseValueText (text.toStdString(), getLabel().toStdString());
+        if (! typed.has_value()) return static_cast<const juce::AudioProcessorParameter&> (*this).getValue(); // exactly the current value
+        const auto& r = getNormalisableRange();
+        // limited as a double first: a typed 1e300 is a valid double but not a float
+        return convertTo0to1 ((float) juce::jlimit ((double) r.start, (double) r.end, *typed * (double) scale));
+    }
+    const float scale; // typed number -> plain value (0.01 for the parameters shown in percent)
+};
+
+struct StrictIntParameter final : public juce::AudioParameterInt
+{
+    using juce::AudioParameterInt::AudioParameterInt;
+    float getValueForText (const juce::String& text) const override
+    {
+        const auto typed = fmlume::text::parseValueText (text.toStdString(), getLabel().toStdString());
+        if (! typed.has_value()) return static_cast<const juce::AudioProcessorParameter&> (*this).getValue(); // exactly the current value
+        const auto r = getRange();
+        // decimals are cut off, as String::getIntValue did
+        return convertTo0to1 ((float) juce::jlimit ((double) r.getStart(), (double) r.getEnd(), std::trunc (*typed)));
+    }
+};
+
 // centre: when inside (lo, hi), the value that sits in the middle of the control's travel.
 std::unique_ptr<juce::AudioParameterFloat> floatParam (const char* id, const char* name, float lo, float hi, float def, const char* unit, int decimals = 2,
                                                        float centre = std::numeric_limits<float>::quiet_NaN())
@@ -22,16 +57,19 @@ std::unique_ptr<juce::AudioParameterFloat> floatParam (const char* id, const cha
                     .withStringFromValueFunction ([decimals] (float v, int) { return juce::String (v, decimals); });
     juce::NormalisableRange<float> range (lo, hi);
     if (centre > lo && centre < hi) range.setSkewForCentre (centre);
-    return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name, range, def, attr);
+    return std::make_unique<StrictFloatParameter> (juce::ParameterID { id, 1 }, name, range, def, attr, 1.0f);
 }
 std::unique_ptr<juce::AudioParameterFloat> percentParam (const char* id, const juce::String& name, float def)
 {
     auto attr = juce::AudioParameterFloatAttributes()
                     .withLabel ("%")
-                    .withStringFromValueFunction ([] (float v, int) { return juce::String (v * 100.0f, 1); })
-                    .withValueFromStringFunction ([] (const juce::String& s) { return juce::jlimit (0.0f, 1.0f, s.getFloatValue() / 100.0f); });
-    return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name, juce::NormalisableRange<float> (0.0f, 1.0f), def, attr);
+                    .withStringFromValueFunction ([] (float v, int) { return juce::String (v * 100.0f, 1); });
+    return std::make_unique<StrictFloatParameter> (juce::ParameterID { id, 1 }, name, juce::NormalisableRange<float> (0.0f, 1.0f), def, attr, 0.01f);
 }
+
+// A host value that is not finite (a host may set one directly) would stay in the engine's
+// smoothers for good and makes the state unsaveable: the default is used in its place.
+float finiteOr (float v, float fallback) noexcept { return std::isfinite (v) ? v : fallback; }
 } // namespace
 
 Layout FmlumeAudioProcessor::createLayout()
@@ -40,8 +78,8 @@ Layout FmlumeAudioProcessor::createLayout()
     // SPEC §13: these ids are permanent. Never remove or reuse one after a release.
     l.add (floatParam ("master.gainDb", "Master Gain", -60.0f, 12.0f, 0.0f, "dB", 1, 0.0f) /* 0 dB in the middle, as in POLYBRISK */);
     l.add (floatParam ("master.pan", "Master Pan", -1.0f, 1.0f, 0.0f, "", 2));
-    l.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "master.polyphony", 1 }, "Polyphony", 1, 32, 16));
-    l.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "master.unison", 1 }, "Unison Voices", 1, 8, 1));
+    l.add (std::make_unique<StrictIntParameter> (juce::ParameterID { "master.polyphony", 1 }, "Polyphony", 1, 32, 16));
+    l.add (std::make_unique<StrictIntParameter> (juce::ParameterID { "master.unison", 1 }, "Unison Voices", 1, 8, 1));
     l.add (floatParam ("master.detune", "Unison Detune", 0.0f, 50.0f, 10.0f, "ct", 1));
     l.add (floatParam ("master.spread", "Stereo Spread", 0.0f, 100.0f, 50.0f, "%", 0));
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "master.quality", 1 }, "Quality",
@@ -60,6 +98,7 @@ FmlumeAudioProcessor::FmlumeAudioProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "FMLUME_PARAMS", createLayout())
 {
+    juce::AudioProcessor::addListener (&hostNotifier); // the only listener JUCE itself knows
     pGain = apvts.getRawParameterValue ("master.gainDb");
     pPan = apvts.getRawParameterValue ("master.pan");
     pPoly = apvts.getRawParameterValue ("master.polyphony");
@@ -91,7 +130,11 @@ FmlumeAudioProcessor::FmlumeAudioProcessor()
     startTimerHz (15);
 }
 
-FmlumeAudioProcessor::~FmlumeAudioProcessor() { stopTimer(); }
+FmlumeAudioProcessor::~FmlumeAudioProcessor()
+{
+    stopTimer();
+    juce::AudioProcessor::removeListener (&hostNotifier);
+}
 
 void FmlumeAudioProcessor::loadFactoryPresets()
 {
@@ -108,16 +151,16 @@ void FmlumeAudioProcessor::loadFactoryPresets()
 HostParams FmlumeAudioProcessor::currentHostParams() const
 {
     HostParams h;
-    h.gainDb = pGain->load();
-    h.pan = pPan->load();
+    h.gainDb = finiteOr (pGain->load(), 0.0f);
+    h.pan = finiteOr (pPan->load(), 0.0f);
     h.polyphony = juce::roundToInt (pPoly->load());
     h.unison = juce::roundToInt (pUnison->load());
-    h.detune = pDetune->load();
-    h.spread = pSpread->load();
+    h.detune = finiteOr (pDetune->load(), 10.0f);
+    h.spread = finiteOr (pSpread->load(), 50.0f);
     h.quality = juce::roundToInt (pQuality->load());
-    for (int i = 0; i < 8; ++i) h.macro[(size_t) i] = pMacro[i]->load();
+    for (int i = 0; i < 8; ++i) h.macro[(size_t) i] = finiteOr (pMacro[i]->load(), 0.5f);
     h.fxBypassAll = pFxBypass->load() > 0.5f;
-    for (int i = 0; i < 4; ++i) h.quick[(size_t) i] = pQuick[i]->load();
+    for (int i = 0; i < 4; ++i) h.quick[(size_t) i] = finiteOr (pQuick[i]->load(), 0.5f);
     h.arpEnabled = pArp->load() > 0.5f;
     h.gateEnabled = pGate->load() > 0.5f;
     return h;
@@ -149,6 +192,9 @@ void FmlumeAudioProcessor::applyHostValues (const HostParams& h)
     setParam ("tranceGate.enabled", h.gateEnabled ? 1.0f : 0.0f);
     // The host parameters now hold the preset's values (as the parameters quantise them).
     controller.setHostBaseline (currentHostParams());
+    // Called inside modelMutex, at the end of every replacement of the whole sound (preset load,
+    // new sound, restored state): notifications still waiting from an older replacement are void.
+    hostNotifier.soundReplaced();
 }
 
 bool FmlumeAudioProcessor::isPresetDirty()
@@ -161,6 +207,9 @@ void FmlumeAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
 {
     currentSampleRate = sampleRate;
     engine.prepare (sampleRate, samplesPerBlock);
+    // prepare() silences every voice: nothing from the on-screen keyboard is sounding any more.
+    std::fill (std::begin (uiDown), std::end (uiDown), false);
+    auditionOffCountdown = -1;
     {
         // prepare() resets the engine state; hand it the current patch again.
         std::lock_guard<std::recursive_mutex> lock (modelMutex);
@@ -188,11 +237,24 @@ void FmlumeAudioProcessor::timerCallback()
     }
 }
 
-void FmlumeAudioProcessor::uiNote (int note, float velocity, bool on)
+bool FmlumeAudioProcessor::pushUiNote (const UiNote& n)
 {
     const auto scope = uiFifo.write (1);
-    if (scope.blockSize1 > 0)
-        uiNotes[scope.startIndex1] = { (uint8_t) juce::jlimit (0, 127, note), (uint8_t) juce::jlimit (1, 127, juce::roundToInt (velocity * 127.0f)), on };
+    if (scope.blockSize1 + scope.blockSize2 < 1)
+    {
+        // The queue is full (the audio is not running). The event is lost; if it was a key release
+        // its note would sound for ever, so the audio thread releases every on-screen note.
+        uiOverflow.store (true, std::memory_order_release);
+        return false;
+    }
+    uiNotes[scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2] = n;
+    return true;
+}
+
+void FmlumeAudioProcessor::uiNote (int note, float velocity, bool on)
+{
+    pushUiNote ({ (uint8_t) juce::jlimit (0, 127, note), (uint8_t) juce::jlimit (1, 127, juce::roundToInt (velocity * 127.0f)), on,
+                  juce::Time::getMillisecondCounter() });
 }
 
 void FmlumeAudioProcessor::auditionChord()
@@ -200,8 +262,7 @@ void FmlumeAudioProcessor::auditionChord()
     // Two notes at a moderate velocity: about as loud as one firmly played key. (The earlier
     // three-note chord at velocity 0.8 was ~6 dB louder than that and startled.)
     for (int note : kAuditionNotes) uiNote (note, 0.5f, true);
-    const auto scope = uiFifo.write (1);
-    if (scope.blockSize1 > 0) uiNotes[scope.startIndex1] = { 254, 0, false }; // sentinel: schedule the automatic release
+    pushUiNote ({ 254, 0, false, juce::Time::getMillisecondCounter() }); // sentinel: schedule the automatic release
 }
 
 void FmlumeAudioProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -226,6 +287,7 @@ void FmlumeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         MidiEvent e;
         e.type = MidiEvent::AllSoundOff;
         eventBuffer[(size_t) numEvents++] = e;
+        std::fill (std::begin (uiDown), std::end (uiDown), false);
     }
     // On-screen wheels (offset 0).
     if (uiBendDirty.exchange (false, std::memory_order_relaxed) && numEvents < maxEvents)
@@ -244,13 +306,30 @@ void FmlumeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         eventBuffer[(size_t) numEvents++] = e;
     }
     // Notes from the on-screen keyboard / audition button first (offset 0).
+    //  - A note-on that waited longer than kStaleUiNoteMs was pressed while the audio was not
+    //    running (device stopped, host not processing): it is not played late.
+    //  - A note-off is never dropped for its age, but it is only handed on when its note-on was:
+    //    the engine does not know who started a note, so a stray note-off would end a note of the
+    //    same pitch held on an external keyboard.
     {
+        const juce::uint32 nowMs = juce::Time::getMillisecondCounter();
         const auto scope = uiFifo.read (uiFifo.getNumReady());
         auto take = [&] (int start, int count) {
             for (int i = 0; i < count && numEvents < maxEvents; ++i)
             {
                 const UiNote u = uiNotes[start + i];
                 if (u.note == 254) { auditionOffCountdown = (int) (currentSampleRate * 0.9); continue; }
+                if (u.note > 127) continue;
+                if (u.on)
+                {
+                    if (nowMs - u.ms > kStaleUiNoteMs) continue;
+                    uiDown[u.note] = true;
+                }
+                else
+                {
+                    if (! uiDown[u.note]) continue;
+                    uiDown[u.note] = false;
+                }
                 MidiEvent e;
                 e.type = u.on ? MidiEvent::NoteOn : MidiEvent::NoteOff;
                 e.data1 = u.note;
@@ -261,17 +340,41 @@ void FmlumeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         take (scope.startIndex1, scope.blockSize1);
         take (scope.startIndex2, scope.blockSize2);
     }
+    const auto releaseUiNote = [&] (int note) {
+        if (! uiDown[note] || numEvents >= maxEvents) return;
+        uiDown[note] = false;
+        MidiEvent e;
+        e.type = MidiEvent::NoteOff;
+        e.data1 = (uint8_t) note;
+        eventBuffer[(size_t) numEvents++] = e;
+    };
+    // An event was lost because the queue was full (after everything that was queued before it):
+    // release every on-screen note, whichever key the lost event belonged to.
+    if (uiOverflow.exchange (false, std::memory_order_acq_rel))
+    {
+        for (int note = 0; note < 128; ++note) releaseUiNote (note);
+        auditionOffCountdown = -1;
+    }
     if (auditionOffCountdown >= 0)
     {
         auditionOffCountdown -= n;
         if (auditionOffCountdown < 0)
-            for (int note : kAuditionNotes)
-                if (numEvents < maxEvents) { MidiEvent e; e.type = MidiEvent::NoteOff; e.data1 = (uint8_t) note; eventBuffer[(size_t) numEvents++] = e; }
+            for (int note : kAuditionNotes) releaseUiNote (note);
     }
 
     for (const auto meta : midi)
     {
-        if (numEvents >= maxEvents) break;
+        if (numEvents >= maxEvents - 1)
+        {
+            // More events than fit in one block (thousands): the rest is dropped, and so that no
+            // dropped note-off leaves a note sounding, everything is released at the end of the block.
+            MidiEvent e;
+            e.type = MidiEvent::AllNotesOff;
+            e.offset = juce::jmax (0, n - 1);
+            eventBuffer[(size_t) numEvents++] = e;
+            std::fill (std::begin (uiDown), std::end (uiDown), false);
+            break;
+        }
         if (meta.numBytes > 3) continue; // SysEx etc.: unused, and building the message would allocate
         const auto m = meta.getMessage();
         MidiEvent e;
@@ -285,8 +388,8 @@ void FmlumeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             midiBend.store (e.bend, std::memory_order_relaxed);
             midiBendDirty.store (true, std::memory_order_relaxed);
         }
-        else if (m.isAllNotesOff()) { e.type = MidiEvent::AllNotesOff; }
-        else if (m.isAllSoundOff()) { e.type = MidiEvent::AllSoundOff; }
+        else if (m.isAllNotesOff()) { e.type = MidiEvent::AllNotesOff; std::fill (std::begin (uiDown), std::end (uiDown), false); }
+        else if (m.isAllSoundOff()) { e.type = MidiEvent::AllSoundOff; std::fill (std::begin (uiDown), std::end (uiDown), false); }
         else if (m.isController())
         {
             e.type = MidiEvent::Controller;
@@ -318,11 +421,19 @@ void FmlumeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     float* left = buffer.getWritePointer (0);
     float* right = numCh > 1 ? buffer.getWritePointer (1) : scratchR.data();
     const int maxChunk = numCh > 1 ? juce::jmax (1, n) : (int) scratchR.size();
-    int done = 0;
+    // Stereo is rendered in one call. Mono is rendered through a scratch buffer of fixed size, so a
+    // block larger than that is split; each part gets the events that fall into it, at their own
+    // positions (the events are in order: on-screen notes at 0, then the host's).
+    int done = 0, firstEvent = 0;
     do
     {
         const int len = juce::jmin (n - done, maxChunk);
-        engine.process (left + done, right + (numCh > 1 ? done : 0), len, eventBuffer.data(), done == 0 ? numEvents : 0, host, transport);
+        int endEvent = numEvents;
+        if (done + len < n)
+            for (endEvent = firstEvent; endEvent < numEvents && eventBuffer[(size_t) endEvent].offset < done + len;) ++endEvent;
+        for (int i = firstEvent; i < endEvent; ++i) eventBuffer[(size_t) i].offset = juce::jmax (0, eventBuffer[(size_t) i].offset - done);
+        engine.process (left + done, right + (numCh > 1 ? done : 0), len, eventBuffer.data() + firstEvent, endEvent - firstEvent, host, transport);
+        firstEvent = endEvent;
         if (numCh == 1)
             for (int i = 0; i < len; ++i) left[done + i] = 0.5f * (left[done + i] + right[i]);
         if (transport.playing) transport.ppq += (double) len / currentSampleRate * transport.bpm / 60.0;
@@ -375,8 +486,13 @@ void FmlumeAudioProcessor::setStateInformation (const void* data, int sizeInByte
 
     // Apply as one transaction: audio is suspended (silence) while parameters and patch change together.
     // The patch goes first: if it is refused, no host parameter has been touched either.
+    // Everything happens on the calling thread and is complete on return (no message loop needed).
+    // The host hears about the parameters after modelMutex is released (`notifications` is declared
+    // before the lock), and still before this function returns.
+    HostNotifier::Deferral notifications (hostNotifier);
     suspendProcessing (true);
     bool applied = false;
+    juce::String refusal;
     {
         std::lock_guard<std::recursive_mutex> lock (modelMutex);
         applied = controller.setState (preset, edited);
@@ -389,9 +505,15 @@ void FmlumeAudioProcessor::setStateInformation (const void* data, int sizeInByte
             applyHostValues (host);
             if (! warnings.empty()) stateNotice = juce::String (juce::CharPointer_UTF8 (warnings.front().c_str()));
         }
+        else
+        {
+            // copied while the lock is held: an edit on another thread may replace this text (LEGACY-016)
+            refusal = juce::String (juce::CharPointer_UTF8 (controller.lastError().c_str()));
+            if (refusal.isEmpty()) refusal = "the sound was refused";
+        }
     }
     suspendProcessing (false);
-    if (! applied) { refuse (juce::String (juce::CharPointer_UTF8 (controller.lastError().c_str()))); return; }
+    if (! applied) { refuse (refusal); return; }
     modelVersion.fetch_add (1);
 }
 
@@ -401,8 +523,7 @@ juce::String FmlumeAudioProcessor::loadPresetIndex (int listIndex)
     Preset p;
     std::string error;
     if (! presets.load (listIndex, p, &error)) return error;
-    std::lock_guard<std::recursive_mutex> lock (modelMutex);
-    controller.loadPreset (p);
+    withModel ([&p] (PatchController& pc) { pc.loadPreset (p); return 0; });
     return {};
 }
 
@@ -437,27 +558,64 @@ void FmlumeAudioProcessor::stepPreset (int delta)
     loadPresetIndex (idx);
 }
 
-juce::String FmlumeAudioProcessor::savePreset (const juce::String& name, bool overwrite)
+juce::String FmlumeAudioProcessor::savePreset (const juce::String& name, const files::FileStamp* replacing, PresetManager::SaveOutcome* outcomeOut)
 {
-    std::lock_guard<std::recursive_mutex> lock (modelMutex);
-    Preset p = controller.presetForSave (currentHostParams());
+    // 1. Take the sound as it is now.
+    Preset p;
+    HostParams host;
+    uint64_t generation = 0;
+    {
+        std::lock_guard<std::recursive_mutex> lock (modelMutex);
+        host = currentHostParams();
+        p = controller.presetForSave (host);
+        generation = controller.soundGeneration();
+    }
     if (p.meta.author.empty() || p.meta.author == "FMLUME") p.meta.author = "User";
+
+    // 2. Write it. Not inside modelMutex: this may wait for another instance's folder lock, and a
+    //    host thread saving or restoring the project must not wait for a disk.
     std::string error;
     Preset saved;
-    if (! presets.saveUser (p, name.toStdString(), overwrite, &error, &saved)) return error;
-    // Adopt the saved identity (id / name) so the header shows the user preset and Dirty clears.
-    controller.markSaved (saved);
-    controller.setHostBaseline (currentHostParams()); // the file holds the live host values
+    const auto outcome = presets.saveUser (p, name.toStdString(), replacing, &error, &saved);
+    if (outcomeOut != nullptr) *outcomeOut = outcome;
+    if (outcome != PresetManager::SaveOutcome::saved) return error.empty() ? juce::String ("the preset could not be saved") : juce::String (juce::CharPointer_UTF8 (error.c_str()));
+
+    // 3. Adopt the saved identity (id / name) so the header shows the user preset and Dirty clears.
+    //    Only if the current sound is still the one that was written: a project state restored on
+    //    another thread meanwhile is not that preset, and must not be given its name or its "saved" mark.
+    std::lock_guard<std::recursive_mutex> lock (modelMutex);
+    if (controller.soundGeneration() == generation)
+    {
+        controller.markSaved (saved);
+        controller.setHostBaseline (host); // the file holds the host values as they were at step 1
+    }
+    else modelVersion.fetch_add (1);
     return {};
 }
 
-juce::String FmlumeAudioProcessor::exportPreset (const juce::File& file)
+juce::String FmlumeAudioProcessor::exportPreset (const juce::File& chosen, juce::File* written)
 {
-    std::lock_guard<std::recursive_mutex> lock (modelMutex);
-    std::string error;
-    Preset p = controller.presetForSave (currentHostParams());
+    Preset p;
+    {
+        std::lock_guard<std::recursive_mutex> lock (modelMutex);
+        p = controller.presetForSave (currentHostParams());
+    }
     if (p.meta.patchId.empty()) p.meta.patchId = makePatchId();
-    return PresetManager::exportTo (file.getFullPathName().toStdString(), p, &error) ? juce::String() : juce::String (error);
+
+    // The file gets the extension ".fmlume", in exactly this spelling (the browser lists only that).
+    const juce::File target = chosen.getFileExtension() == ".fmlume" ? chosen : chosen.withFileExtension ("fmlume");
+    if (written != nullptr) *written = target;
+    // The save dialog asked before replacing the file it returned. That covers the target when it
+    // is that very name, or another spelling of the same file on a disk that ignores case
+    // ("a.FMLUME" / "a.fmlume"). Any other file that happens to have the completed name was never
+    // shown to the user and is not replaced.
+    const std::string chosenPath = chosen.getFullPathName().toStdString(), targetPath = target.getFullPathName().toStdString();
+    const bool confirmed = targetPath == chosenPath || files::sameExistingFile (chosenPath, targetPath);
+    std::string error;
+    if (confirmed) return PresetManager::exportTo (targetPath, p, &error) ? juce::String() : juce::String (juce::CharPointer_UTF8 (error.c_str()));
+    if (PresetManager::exportAsNew (targetPath, p, &error)) return {};
+    if (target.existsAsFile()) return target.getFileName() + " already exists and was not the file chosen in the dialog, so it was not replaced. Choose that file to replace it";
+    return juce::String (juce::CharPointer_UTF8 (error.c_str()));
 }
 
 juce::String FmlumeAudioProcessor::importPreset (const juce::File& file, juce::String* importedName, juce::String* notice)
@@ -465,12 +623,12 @@ juce::String FmlumeAudioProcessor::importPreset (const juce::File& file, juce::S
     // The file becomes a user preset of its own (new id, numbered name if taken). Loading it under
     // the id stored in the file would make it pose as the preset it was exported from: an edited
     // export of a factory preset looked as if it had replaced the factory one (D-056).
-    std::lock_guard<std::recursive_mutex> lock (modelMutex);
+    // The file work is done outside modelMutex; nothing in the user folder is ever replaced.
     Preset p;
     std::string error;
     std::vector<std::string> warnings;
-    if (! presets.importIntoUser (file.getFullPathName().toStdString(), p, &error, &warnings)) return error;
-    controller.loadPreset (p);
+    if (! presets.importIntoUser (file.getFullPathName().toStdString(), p, &error, &warnings)) return juce::String (juce::CharPointer_UTF8 (error.c_str()));
+    withModel ([&p] (PatchController& pc) { pc.loadPreset (p); return 0; });
     if (importedName != nullptr) *importedName = juce::String (juce::CharPointer_UTF8 (p.meta.displayName.c_str()));
     if (notice != nullptr && ! warnings.empty()) *notice = juce::String (juce::CharPointer_UTF8 (warnings.front().c_str()));
     return {};

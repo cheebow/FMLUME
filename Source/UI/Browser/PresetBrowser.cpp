@@ -55,7 +55,10 @@ PresetBrowser::PresetBrowser (Ctx& c) : ctx (c)
         const int row = list.getSelectedRow();
         const auto* e = entryAt (row);
         if (e == nullptr || e->factory) return;
-        const int index = rows[(size_t) row];
+        // The entry itself, as it is listed now: by the time the answer comes the list may have been
+        // rebuilt (an index would then name another preset) and the file may have been replaced by
+        // another instance (it is deleted only if it is still the listed file, LEGACY-006).
+        const fmlume::PresetEntry listed = *e;
         juce::AlertWindow::showAsync (juce::MessageBoxOptions()
                                           .withIconType (juce::MessageBoxIconType::WarningIcon)
                                           .withTitle ("Delete preset?")
@@ -63,10 +66,10 @@ PresetBrowser::PresetBrowser (Ctx& c) : ctx (c)
                                           .withButton ("Delete", 1)
                                           .withButton ("Cancel", 0)
                                           .withAssociatedComponent (this),
-                                      [safe = juce::Component::SafePointer<PresetBrowser> (this), index] (int r) {
+                                      [safe = juce::Component::SafePointer<PresetBrowser> (this), listed] (int r) {
                                           if (safe == nullptr || r != 1) return;
                                           std::string err;
-                                          if (! safe->ctx.proc.presetManager().deleteUser (index, &err)) safe->ctx.say ("Delete failed: " + utf8 (err), true);
+                                          if (! safe->ctx.proc.presetManager().deleteUser (listed, &err)) safe->ctx.say ("Not deleted: " + utf8 (err) + ".", true);
                                           safe->knownCount = -1;
                                           safe->refresh (safe->ctx.snapshot());
                                       });
@@ -254,8 +257,10 @@ void PresetBrowser::listBoxItemClicked (int row, const juce::MouseEvent& e)
     if (e.x < 34)
     {
         auto& pm = ctx.proc.presetManager();
-        pm.setFavourite (entry->id, ! pm.isFavourite (entry->id));
-        if (favOnly.getToggleState()) rebuild(); else list.repaintRow (row);
+        std::string err;
+        if (! pm.setFavourite (entry->id, ! pm.isFavourite (entry->id), &err)) ctx.say ("Favorite not changed: " + utf8 (err) + ".", true);
+        // (favourites set by another instance since the list was shown appear now, too)
+        if (favOnly.getToggleState()) rebuild(); else list.repaint();
         return;
     }
     choose (row);

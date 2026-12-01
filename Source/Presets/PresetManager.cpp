@@ -21,7 +21,7 @@ namespace
 // Preset-sized files only. The user folder may contain anything (other people's preset packs),
 // so: regular files only (no devices, FIFOs or sockets, which would block or never end), a size
 // cap checked before and enforced while reading, and nothing is read on a stat error.
-constexpr std::uintmax_t kMaxPresetFileBytes = 4u * 1024u * 1024u;
+constexpr std::uintmax_t kMaxPresetFileBytes = PresetManager::kMaxPresetFileBytes;
 constexpr size_t kMaxFilesPerScan = 5000;
 
 bool readFile (const std::string& path, std::string& out, std::string* why = nullptr)
@@ -42,36 +42,41 @@ bool readFile (const std::string& path, std::string& out, std::string* why = nul
     return true;
 }
 
+// On disks that cannot store extended attributes (exFAT, FAT32) macOS keeps them in a companion
+// file "._<name>" next to the file (AppleDouble). The companion of "A.fmlume" is "._A.fmlume": it
+// has the preset extension but is not a preset. It is recognised by its name AND by the AppleDouble
+// signature at its start, so a real preset that somebody named "._something" is still listed.
+// Companion files are only left out of the list; they are never changed or removed.
+bool isAppleDoubleCompanion (const fs::path& path)
+{
+    const std::string name = path.filename().string();
+    if (name.size() < 3 || name[0] != '.' || name[1] != '_') return false;
+    std::error_code ec;
+    if (! fs::is_regular_file (path, ec) || ec) return false;
+    std::ifstream f (path, std::ios::binary);
+    unsigned char magic[4] {};
+    f.read (reinterpret_cast<char*> (magic), 4);
+    return f.gcount() == 4 && magic[0] == 0x00 && magic[1] == 0x05 && magic[2] == 0x16 && magic[3] == 0x07;
+}
+
 // *.fmlume files of a directory, sorted. Iteration errors end the scan instead of throwing.
 std::vector<std::string> presetFilesIn (const std::string& dir)
 {
     std::vector<std::string> files;
     std::error_code ec;
     for (fs::directory_iterator it (dir, ec), end; ! ec && it != end && files.size() < kMaxFilesPerScan; it.increment (ec))
-        if (it->path().extension() == ".fmlume") files.push_back (it->path().string());
+        if (it->path().extension() == ".fmlume" && ! isAppleDoubleCompanion (it->path())) files.push_back (it->path().string());
     std::sort (files.begin(), files.end());
     return files;
 }
 
-// Writes through a freshly created, exclusively opened temporary file and renames it into place.
-// O_EXCL | O_NOFOLLOW: a file or symlink planted under the temporary name is never written through.
-bool writeFileAtomic (const std::string& path, const std::string& text)
+const char* const kFolderName = "The user preset folder";
+
+// The text of a preset, refused when it could not be read back (same limit as readFile).
+bool presetText (const Preset& preset, std::string& text, std::string* error)
 {
-    static std::atomic<unsigned> counter { 0 };
-    const std::string tmp = path + ".tmp." + std::to_string ((long) ::getpid()) + "." + std::to_string (counter.fetch_add (1));
-    const int fd = ::open (tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
-    if (fd < 0) return false;
-    size_t done = 0;
-    bool ok = true;
-    while (ok && done < text.size())
-    {
-        const ssize_t n = ::write (fd, text.data() + done, text.size() - done);
-        if (n > 0) done += (size_t) n; else if (errno != EINTR) ok = false;
-    }
-    ok = ::close (fd) == 0 && ok;
-    std::error_code ec;
-    if (ok) fs::rename (tmp, path, ec);
-    if (! ok || ec) { fs::remove (tmp, ec); return false; }
+    if (! presetToJson (preset, text, error)) return false;
+    if (text.size() > kMaxPresetFileBytes) { if (error) *error = "the preset is too large to be saved"; return false; }
     return true;
 }
 std::string lower (std::string s)
@@ -101,7 +106,6 @@ std::string PresetManager::defaultUserDirectory()
 void PresetManager::setUserDirectory (const std::string& dir)
 {
     userDir = dir;
-    loadFavourites();
     rescanUser();
 }
 
@@ -133,6 +137,7 @@ int PresetManager::loadFactoryDirectory (const std::string& dir, std::vector<std
 
 void PresetManager::rescanUser (std::vector<std::string>* errors)
 {
+    loadFavourites(); // another instance may have changed them
     userEntries.clear();
     std::error_code ec;
     if (! userDir.empty() && fs::is_directory (userDir, ec))
@@ -144,10 +149,22 @@ void PresetManager::rescanUser (std::vector<std::string>* errors)
         {
             std::string text, err;
             Preset p;
-            if (readFile (f, text) && presetFromJson (text, p, &err))
+            // The stamp must describe the file the entry was read from: read again if the file
+            // was replaced while it was being read.
+            files::FileStamp stamp = files::FileStamp::of (f);
+            bool read = readFile (f, text);
+            for (int attempt = 0; attempt < 3 && read; ++attempt)
+            {
+                const auto after = files::FileStamp::of (f);
+                if (after == stamp) break;
+                stamp = after;
+                read = readFile (f, text);
+            }
+            if (read && presetFromJson (text, p, &err))
             {
                 PresetEntry e = entryFor (p);
                 e.path = f;
+                e.stamp = stamp;
                 if (e.name.empty()) e.name = fs::path (f).stem().string();
                 // A file dropped into the folder by hand may carry the id of a factory preset or of
                 // another user file (an export, a Finder copy). Ids must be unique in the list, or
@@ -261,53 +278,121 @@ bool PresetManager::userPresetExists (const std::string& name) const
     return ! userDir.empty() && fs::exists (userPathFor (name), ec);
 }
 
+PresetManager::SaveTarget PresetManager::saveTarget (const std::string& name) const
+{
+    SaveTarget t;
+    if (userDir.empty()) return t;
+    t.path = userPathFor (name);
+    t.stamp = files::FileStamp::of (t.path);
+    return t;
+}
+
+PresetManager::SaveOutcome PresetManager::saveUser (Preset preset, const std::string& name, const files::FileStamp* replacing, std::string* error, Preset* saved)
+{
+    if (userDir.empty()) { if (error) *error = "no user preset directory configured"; return SaveOutcome::failed; }
+    files::FolderLock lock (userDir, kFolderName);
+    if (! lock.held) { if (error) *error = lock.reason; return SaveOutcome::failed; }
+    return writeUser (std::move (preset), name, userPathFor (name), replacing, error, saved);
+}
+
 bool PresetManager::saveUser (Preset preset, const std::string& name, bool overwrite, std::string* error, Preset* saved)
 {
     if (userDir.empty()) { if (error) *error = "no user preset directory configured"; return false; }
-    std::error_code ec;
-    fs::create_directories (userDir, ec);
+    files::FolderLock lock (userDir, kFolderName);
+    if (! lock.held) { if (error) *error = lock.reason; return false; }
     const std::string path = userPathFor (name);
-    const bool exists = fs::exists (path, ec);
-    if (exists && ! overwrite) { if (error) *error = "a preset named '" + name + "' already exists"; return false; }
+    const files::FileStamp now = files::FileStamp::of (path); // inside the lock: "whatever is there now"
+    return writeUser (std::move (preset), name, path, overwrite && now.exists ? &now : nullptr, error, saved) == SaveOutcome::saved;
+}
+
+PresetManager::SaveOutcome PresetManager::writeUser (Preset preset, const std::string& name, const std::string& path, const files::FileStamp* replacing,
+                                                     std::string* error, Preset* saved)
+{
+    // The check of what is there and the write are one exclusive section among FMLUME instances.
+    const files::FileStamp now = files::FileStamp::of (path);
+    if (replacing == nullptr)
+    {
+        if (now.exists) { if (error) *error = "a preset named '" + name + "' already exists"; return SaveOutcome::exists; }
+    }
+    else if (! replacing->exists || now != *replacing)
+    {
+        if (error) *error = "the preset '" + name + "' was changed or removed by another FMLUME in the meantime, so it was not replaced. Nothing was written";
+        return SaveOutcome::changed;
+    }
     preset.meta.displayName = name;
     // A user copy of a factory preset (or a new name) gets its own identity.
     Preset previous;
     std::string prevText;
+    const bool exists = replacing != nullptr;
     if (exists && readFile (path, prevText) && presetFromJson (prevText, previous)) preset.meta.patchId = previous.meta.patchId;
     else preset.meta.patchId = makePatchId();
     if (preset.meta.createdAt.empty() || ! exists) preset.meta.createdAt = nowIso8601();
     preset.meta.modifiedAt = nowIso8601();
-    if (! exportTo (path, preset, error)) return false;
+    std::string text;
+    if (! presetText (preset, text, error)) return SaveOutcome::failed;
+    const auto written = files::writeFile (path, text, exists ? files::PublishMode::over : files::PublishMode::asNew);
+    if (written.status == files::Status::targetExists)
+    {
+        // (a program that does not take the folder lock created it between the check and the write)
+        if (error) *error = "a preset named '" + name + "' already exists";
+        return SaveOutcome::exists;
+    }
+    if (! written.ok()) { if (error) *error = written.message; return SaveOutcome::failed; }
     rescanUser();
     if (saved != nullptr)
     {
         // as the list knows it (its id is the file's own unless that was taken, see rescanUser)
         for (auto& e : userEntries)
-            if (e.path == path) return load (findById (e.id), *saved, error);
+            if (e.path == path) return load (findById (e.id), *saved, error) ? SaveOutcome::saved : SaveOutcome::failed;
         *saved = preset;
     }
-    return true;
+    return SaveOutcome::saved;
 }
 
 bool PresetManager::deleteUser (int index, std::string* error)
 {
-    if (index < 0 || index >= (int) list.size() || list[(size_t) index].factory)
+    if (index < 0 || index >= (int) list.size())
     {
         if (error) *error = "only user presets can be deleted";
         return false;
     }
-    std::error_code ec;
-    fs::remove (list[(size_t) index].path, ec);
-    if (ec) { if (error) *error = ec.message(); return false; }
-    rescanUser();
+    const PresetEntry listed = list[(size_t) index]; // a copy: the list is rebuilt below
+    return deleteUser (listed, error);
+}
+
+bool PresetManager::deleteUser (const PresetEntry& listed, std::string* error)
+{
+    if (listed.factory || listed.path.empty() || userDir.empty())
+    {
+        if (error) *error = "only user presets can be deleted";
+        return false;
+    }
+    files::Result result;
+    {
+        files::FolderLock lock (userDir, kFolderName);
+        if (! lock.held) { if (error) *error = lock.reason; return false; }
+        result = files::removeIfUnchanged (listed.path, listed.stamp);
+    }
+    rescanUser(); // also after a refusal: the list was older than the folder
+    if (! result.ok()) { if (error) *error = result.message; return false; }
     return true;
 }
 
 bool PresetManager::exportTo (const std::string& path, const Preset& preset, std::string* error)
 {
     std::string text;
-    if (! presetToJson (preset, text, error)) return false;
-    if (! writeFileAtomic (path, text)) { if (error) *error = "cannot write " + path; return false; }
+    if (! presetText (preset, text, error)) return false;
+    const auto written = files::writeFile (path, text, files::PublishMode::over);
+    if (! written.ok()) { if (error) *error = "cannot write " + path + " (" + written.message + ")"; return false; }
+    return true;
+}
+
+bool PresetManager::exportAsNew (const std::string& path, const Preset& preset, std::string* error)
+{
+    std::string text;
+    if (! presetText (preset, text, error)) return false;
+    const auto written = files::writeFile (path, text, files::PublishMode::asNew);
+    if (! written.ok()) { if (error) *error = written.message; return false; }
     return true;
 }
 
@@ -331,37 +416,59 @@ bool PresetManager::importIntoUser (const std::string& path, Preset& out, std::s
         while (cut > 0 && ((unsigned char) base[cut] & 0xC0) == 0x80) --cut;
         base.resize (cut);
     }
+    if (userDir.empty()) { if (error) *error = "no user preset directory configured"; return false; }
+    files::FolderLock lock (userDir, kFolderName);
+    if (! lock.held) { if (error) *error = lock.reason; return false; }
+    // Never replaces anything: a name that is taken (now, or by the time the file gets its name) is skipped.
     std::string name = base;
-    for (int n = 2; userPresetExists (name); ++n)
+    for (int n = 2;; ++n)
     {
+        const auto outcome = writeUser (p, name, userPathFor (name), nullptr, error, &out);
+        if (outcome == SaveOutcome::saved) return true;
+        if (outcome != SaveOutcome::exists) return false;
         if (n > 9999) { if (error) *error = "too many presets with this name"; return false; }
         name = base + " " + std::to_string (n);
     }
-    return saveUser (p, name, false, error, &out);
 }
 
-void PresetManager::setFavourite (const std::string& id, bool on)
+PresetManager::FavouritesRead PresetManager::readFavourites (std::set<std::string>& out) const
 {
-    if (on) favourites.insert (id); else favourites.erase (id);
-    saveFavourites();
+    out.clear();
+    if (userDir.empty()) return FavouritesRead::missing;
+    const std::string path = userDir + "/favorites.json";
+    if (! files::FileStamp::of (path).exists) return FavouritesRead::missing;
+    std::string text;
+    Json j;
+    if (! readFile (path, text) || ! Json::parse (text, j) || ! j.isArray()) return FavouritesRead::unreadable;
+    for (auto& v : j.items) if (v.isString()) out.insert (v.string);
+    return FavouritesRead::ok;
 }
 
 void PresetManager::loadFavourites()
 {
-    favourites.clear();
-    std::string text;
-    Json j;
-    if (userDir.empty() || ! readFile (userDir + "/favorites.json", text) || ! Json::parse (text, j) || ! j.isArray()) return;
-    for (auto& v : j.items) if (v.isString()) favourites.insert (v.string);
+    std::set<std::string> onDisk;
+    readFavourites (onDisk); // unreadable: shown as none; the file itself is never replaced (setFavourite)
+    favourites = std::move (onDisk);
 }
 
-void PresetManager::saveFavourites() const
+bool PresetManager::setFavourite (const std::string& id, bool on, std::string* error)
 {
-    if (userDir.empty()) return;
-    std::error_code ec;
-    fs::create_directories (userDir, ec);
+    if (userDir.empty()) { if (error) *error = "no user preset directory configured"; return false; }
+    files::FolderLock lock (userDir, kFolderName);
+    if (! lock.held) { if (error) *error = lock.reason; return false; }
+    // Start from the file as it is now: another instance may have changed it since this one read it.
+    std::set<std::string> onDisk;
+    if (readFavourites (onDisk) == FavouritesRead::unreadable)
+    {
+        if (error) *error = "favorites.json could not be read, so it was not changed";
+        return false;
+    }
+    if (on) onDisk.insert (id); else onDisk.erase (id);
     Json j = Json::array();
-    for (auto& f : favourites) j.push (f);
-    writeFileAtomic (userDir + "/favorites.json", j.dump (2));
+    for (auto& f : onDisk) j.push (f);
+    const auto written = files::writeFile (userDir + "/favorites.json", j.dump (2), files::PublishMode::over);
+    if (! written.ok()) { if (error) *error = written.message; return false; }
+    favourites = std::move (onDisk);
+    return true;
 }
 } // namespace fmlume

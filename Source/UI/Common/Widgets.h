@@ -15,6 +15,15 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     std::function<void()> onReset;                          // restore the default value
     std::function<void()> onDoubleClick;                    // replaces "type a value" when set
+
+    // Typed values (the value box). The whole text must be one number, optionally followed by the
+    // unit: anything else leaves the slider exactly where it is, without a change notification or
+    // an automation gesture (LEGACY-004). JUCE's default reads "abc" as 0 and "12abc" as 12.
+    // The unit is `typedUnit`, or the text value suffix when that is empty. `typedToValue` converts
+    // the typed number to the slider's own scale (default: the number itself).
+    double getValueFromText (const juce::String& text) override;
+    juce::String typedUnit;
+    std::function<double (double)> typedToValue;
 };
 
 // Rotary knob with caption above and editable value below.

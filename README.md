@@ -43,9 +43,11 @@ ctest --test-dir build -C Release --output-on-failure
 製品版としてビルドするとき:
 
 ```bash
-cmake -S . -B build-release -G Xcode -DFMLUME_DEV_BUILD=OFF
+cmake -S . -B build-release -G Xcode -DFMLUME_DEV_BUILD=OFF -DFMLUME_COPY_PLUGIN=OFF
 cmake --build build-release --config Release --parallel
 ```
+
+製品版の識別子では、ビルド後の自動コピーを切ります（`-DFMLUME_COPY_PLUGIN=OFF`。付けないと構成が止まります）。製品版を入れるのはインストーラーだけで、手元のビルドが `~/Library/Audio/Plug-Ins` に同じ名前・同じ識別子で並ばないようにするためです。オプションは 1 つずつ別の引数として渡してください（1 つの文字列にまとめると、構成が止まります）。検証用のビルドの手順は `CLAUDE.md` の「ビルドと検証」にあります。
 
 | | 開発用（既定） | 製品版（`-DFMLUME_DEV_BUILD=OFF`） |
 |---|---|---|

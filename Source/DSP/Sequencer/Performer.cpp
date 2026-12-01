@@ -11,6 +11,7 @@ void Performer::reset()
     blockStart = 0;
     wasHostPlaying = false;
     numSched = 0;
+    lostNoteEnd = false;
     orderCounter = 0;
     std::memset (chordCount, 0, sizeof (chordCount));
     std::memset (outRef, 0, sizeof (outRef));
@@ -24,7 +25,14 @@ void Performer::reset()
     rng.reseed (0xA11CEu);
 }
 
-void Performer::schedule (int64_t time, MidiEvent ev)
+// What must not be lost: an event that ends notes. (A pedal release ends the notes the pedal holds.)
+static bool endsNotes (const MidiEvent& e)
+{
+    return e.type == MidiEvent::NoteOff || e.type == MidiEvent::AllNotesOff || e.type == MidiEvent::AllSoundOff
+        || (e.type == MidiEvent::Controller && e.data1 == 64 && e.data2 < 64);
+}
+
+void Performer::schedule (int64_t time, MidiEvent ev, bool deferredOff)
 {
     if (numSched >= kMaxSched)
     {
@@ -32,9 +40,22 @@ void Performer::schedule (int64_t time, MidiEvent ev)
         if (ev.type == MidiEvent::NoteOn) return;
         for (int i = 0; i < numSched; ++i)
             if (sched[i].ev.type == MidiEvent::NoteOn) { sched[i] = sched[--numSched]; break; }
-        if (numSched >= kMaxSched) return;
+        // No note-on to give up (a flood of controllers): what ends notes still gets in, at the
+        // cost of one waiting controller / bend / pressure event. Otherwise a note would hang.
+        const bool ending = endsNotes (ev);
+        if (numSched >= kMaxSched && ending)
+            for (int i = 0; i < numSched; ++i)
+                if (! endsNotes (sched[i].ev)) { sched[i] = sched[--numSched]; break; }
+        if (numSched >= kMaxSched)
+        {
+            // Nothing left to give up (the queue holds only events that end notes). Which note this
+            // event would have ended cannot be kept, so everything is released at the end of the
+            // block instead (process): after an impossible amount of input nothing may keep sounding.
+            if (ending) lostNoteEnd = true;
+            return;
+        }
     }
-    sched[numSched++] = { time, ev, orderCounter++ };
+    sched[numSched++] = { time, ev, orderCounter++, deferredOff };
 }
 
 int Performer::buildChord (int note, const ChordState& c, int* notes)
@@ -70,6 +91,10 @@ int Performer::buildChord (int note, const ChordState& c, int* notes)
 void Performer::genNoteOn (int note, int vel, int64_t time)
 {
     if (outRef[note] < 255) ++outRef[note];
+    // The key came down again at the sample its previous zero-length note ended (see genNoteOff):
+    // that note-off moves back in front of this note-on, or it would end the new note.
+    for (int i = 0; i < numSched; ++i)
+        if (sched[i].deferredOff && sched[i].ev.data1 == note && sched[i].time > time) { sched[i].time = time; sched[i].deferredOff = false; }
     MidiEvent e;
     e.type = MidiEvent::NoteOn;
     e.data1 = (uint8_t) note;
@@ -88,10 +113,18 @@ void Performer::genNoteOff (int note, int64_t time)
         if (sched[i].ev.type == MidiEvent::NoteOn && sched[i].ev.data1 == note && sched[i].time > time) sched[i] = sched[--numSched];
         else ++i;
     }
+    // A note-on of this pitch is due at this very sample: the key went down and up at the same
+    // position (a short click on the on-screen keyboard, whose events all land on the start of
+    // the next block; a zero-length note from a host). At equal times note-offs are emitted before
+    // note-ons (so that off + on of a repeated note retriggers), which would put this note-off in
+    // front of its own note-on and leave the note sounding for ever. It ends one sample later instead.
+    bool sameSampleOn = false;
+    for (int i = 0; i < numSched; ++i)
+        sameSampleOn = sameSampleOn || (sched[i].ev.type == MidiEvent::NoteOn && sched[i].ev.data1 == note && sched[i].time == time);
     MidiEvent e;
     e.type = MidiEvent::NoteOff;
     e.data1 = (uint8_t) note;
-    schedule (time, e);
+    schedule (sameSampleOn ? time + 1 : time, e, sameSampleOn);
 }
 
 void Performer::arpAdd (int note, int vel)
@@ -406,6 +439,33 @@ int Performer::process (const MidiEvent* in, int numIn, int n, const Performance
                 if (arpSounding[i] == e.data1) { for (int j = i; j + 1 < numArpSounding; ++j) arpSounding[j] = arpSounding[j + 1]; --numArpSounding; break; }
         out[count++] = e;
         sched[best] = sched[--numSched];
+    }
+    if (lostNoteEnd)
+    {
+        // An event that ends notes did not fit into the queue during this block (schedule). Recover:
+        // forget every key and every note-on that is still waiting (strummed notes, so that none
+        // starts after the release), and tell the engine to release everything at the last sample
+        // of the block. The engine's All Notes Off also lets go of the sustain pedal. This event
+        // is written straight to the output, which always has room for it (it is larger than the
+        // queue), so the recovery itself cannot be lost. Keys that are physically still down
+        // stay silent until they are pressed again; ordinary input never gets here.
+        lostNoteEnd = false;
+        for (int k = 0; k < numSched;)
+        {
+            if (sched[k].ev.type == MidiEvent::NoteOn) sched[k] = sched[--numSched];
+            else ++k;
+        }
+        std::memset (chordCount, 0, sizeof (chordCount));
+        std::memset (outRef, 0, sizeof (outRef));
+        numHeld = 0;
+        numArpSounding = 0;
+        arpIdle = true;
+        patternPos = 0;
+        MidiEvent e;
+        e.type = MidiEvent::AllNotesOff;
+        e.offset = std::max (n - 1, 0);
+        if (count >= maxOut) count = maxOut - 1;
+        out[count++] = e;
     }
     blockStart = blockEnd;
     return count;

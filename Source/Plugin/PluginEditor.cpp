@@ -1,4 +1,5 @@
 #include "Plugin/PluginEditor.h"
+#include <optional>
 
 using namespace fmlume;
 
@@ -183,13 +184,23 @@ void FmlumeAudioProcessorEditor::savePresetDialog()
     w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int result) {
         const juce::String name = w->getTextEditorContents ("name").trim();
         if (safe == nullptr || result != 1 || name.isEmpty()) return;
-        auto doSave = [safe, name] (bool overwrite) {
+        // `replacing`: the file the user agreed to replace (as it was when the question was asked).
+        // If another instance saves over it, or removes it, before the answer comes, nothing is
+        // written: the user is told and can save again (LEGACY-006).
+        auto doSave = [safe, name] (std::optional<fmlume::files::FileStamp> replacing) {
             if (safe == nullptr) return;
-            const juce::String err = safe->processor.savePreset (name, overwrite);
-            if (err.isNotEmpty()) safe->setStatus ("Save failed: " + err, true);
-            else { safe->setStatus ("Saved \"" + name + "\".", false); safe->refreshAll(); }
+            auto outcome = fmlume::PresetManager::SaveOutcome::failed;
+            const juce::String err = safe->processor.savePreset (name, replacing.has_value() ? &*replacing : nullptr, &outcome);
+            if (outcome == fmlume::PresetManager::SaveOutcome::exists)
+                safe->setStatus ("Not saved: a user preset named \"" + name + "\" has appeared in the meantime. Save again to replace it or choose another name.", true);
+            else if (outcome == fmlume::PresetManager::SaveOutcome::changed)
+                safe->setStatus ("Not saved: \"" + name + "\" was changed by another FMLUME after you were asked. Save again to decide.", true);
+            else if (err.isNotEmpty()) safe->setStatus ("Save failed: " + err, true);
+            else safe->setStatus ("Saved \"" + name + "\".", false);
+            safe->refreshAll(); // also after a refusal: the folder is not what the list showed
         };
-        if (safe->processor.presetManager().userPresetExists (name.toStdString()))
+        const auto target = safe->processor.presetManager().saveTarget (name.toStdString());
+        if (target.stamp.exists)
         {
             juce::AlertWindow::showAsync (juce::MessageBoxOptions()
                                               .withIconType (juce::MessageBoxIconType::QuestionIcon)
@@ -198,9 +209,9 @@ void FmlumeAudioProcessorEditor::savePresetDialog()
                                               .withButton ("Overwrite", 1)
                                               .withButton ("Cancel", 0)
                                               .withAssociatedComponent (safe.getComponent()),
-                                          [doSave] (int r) { if (r == 1) doSave (true); });
+                                          [doSave, stamp = target.stamp] (int r) { if (r == 1) doSave (stamp); });
         }
-        else doSave (false);
+        else doSave (std::nullopt);
     }), true);
 }
 
@@ -215,9 +226,11 @@ void FmlumeAudioProcessorEditor::fileDialog (bool save)
         if (safe == nullptr) return;
         juce::File f = fc.getResult();
         if (f == juce::File()) return;
-        if (save && ! f.hasFileExtension ("fmlume")) f = f.withFileExtension ("fmlume");
         juce::String imported, notice;
-        const juce::String err = save ? safe->processor.exportPreset (f) : safe->processor.importPreset (f, &imported, &notice);
+        juce::File exported;
+        // Export completes the extension itself and never replaces a file the dialog did not ask about.
+        const juce::String err = save ? safe->processor.exportPreset (f, &exported) : safe->processor.importPreset (f, &imported, &notice);
+        if (save) f = exported;
         if (err.isNotEmpty()) safe->setStatus ((save ? "Export failed: " : "Import refused: ") + err, true);
         else
         {

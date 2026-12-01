@@ -6,6 +6,7 @@
 #include "Core/Model.h"
 #include "Exploration/SoundExplorer.h"
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -42,6 +43,10 @@ public:
     // Compares only the host values a preset stores (not master gain / pan / quality / FX bypass, D-010).
     static bool presetHostValuesEqual (const HostParams& a, const HostParams& b);
     const std::string& lastError() const { return error; }
+    // Counts replacements of the whole sound (preset load, new sound, restored project state).
+    // Whoever does something slow with a snapshot of the sound (saving it to a file) compares the
+    // number before and after: if it moved, the current sound is no longer the one it took.
+    uint64_t soundGeneration() const { return generation; }
 
     // Applies an edit. The mutated copy is validated first; invalid results are rejected and
     // never reach the engine. There is no undo history (docs/DECISIONS.md D-042).
@@ -103,6 +108,7 @@ private:
 
     Preset current;
     bool dirty = false;
+    uint64_t generation = 0;
     HostParams hostBaseline;
     std::string error;
 

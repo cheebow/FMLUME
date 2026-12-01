@@ -26,6 +26,36 @@ option(FMLUME_COPY_PLUGIN  "Copy plug-ins to ~/Library/Audio/Plug-Ins after buil
 option(FMLUME_DEV_BUILD "Build the development plug-in 'FMLUME Dev' (separate ids) instead of the release 'FMLUME'" ON)
 option(FMLUME_BUILD_UI_SNAPSHOT "Build the off-screen editor snapshot tool (development only)" OFF)
 
+# ---------------------------------------------------------------- configure-time guards
+# A build must never change the installed plug-ins by accident (CLAUDE.md "ビルドと検証", LEGACY-014).
+# These three checks stop the configuration before anything is generated. They are the last line of
+# defence: the checks of CMakeCache.txt described in CLAUDE.md are still required before a build.
+#
+# 1. The auto-copy switch must be exactly ON or OFF. When a shell passes several -D options as one
+#    string, the value becomes e.g. "OFF -DCMAKE_BUILD_TYPE=Release", which CMake treats as "true":
+#    the plug-ins would be copied to ~/Library/Audio/Plug-Ins although OFF was meant.
+if(NOT "${FMLUME_COPY_PLUGIN}" MATCHES "^(ON|OFF)$")
+    message(FATAL_ERROR "FMLUME_COPY_PLUGIN must be exactly ON or OFF, but is \"${FMLUME_COPY_PLUGIN}\". "
+                        "Pass each -D option as a separate argument (see CLAUDE.md).")
+endif()
+# 2. Several -D options in one string: the first option's value swallows the rest (e.g. CMAKE_BUILD_TYPE
+#    is "Release -DFMLUME_COPY_PLUGIN=OFF"). If FMLUME_COPY_PLUGIN is not the first one, check 1 passes
+#    and the auto-copy silently stays at its default (ON). So: no cache variable may contain
+#    "<space>-D<name>=" (also with a space after -D, which cmake accepts: "-D name=value").
+get_cmake_property(FMLUME_CACHE_VARIABLES CACHE_VARIABLES)
+foreach(FMLUME_CACHE_VARIABLE IN LISTS FMLUME_CACHE_VARIABLES)
+    if("${FMLUME_CACHE_VARIABLE} ${${FMLUME_CACHE_VARIABLE}}" MATCHES "[ \t]-D[ \t]*[A-Za-z_][A-Za-z0-9_]*(:[A-Za-z]+)?=")
+        message(FATAL_ERROR "Several -D options were passed as one string: \"${FMLUME_CACHE_VARIABLE}\" is "
+                            "\"${${FMLUME_CACHE_VARIABLE}}\". Pass each -D option as a separate argument (see CLAUDE.md). "
+                            "Nothing was configured; delete this build folder before trying again.")
+    endif()
+endforeach()
+# 3. The release identity is installed by the installer only (D-047): never auto-copied.
+if(FMLUME_BUILD_PLUGIN AND FMLUME_COPY_PLUGIN AND NOT FMLUME_DEV_BUILD)
+    message(FATAL_ERROR "FMLUME_COPY_PLUGIN=ON cannot be combined with FMLUME_DEV_BUILD=OFF: "
+                        "the release identity is installed only by the installer. Add -DFMLUME_COPY_PLUGIN=OFF.")
+endif()
+
 # ---------------------------------------------------------------- FMLUMECore
 # Host-independent DSP / model / preset library. No JUCE dependency.
 file(GLOB_RECURSE FMLUME_CORE_SOURCES CONFIGURE_DEPENDS
@@ -39,6 +69,10 @@ target_compile_definitions(FMLUMECore PUBLIC FMLUME_VERSION_STRING="${PROJECT_VE
 target_compile_options(FMLUMECore PRIVATE -Wall -Wextra -Wno-unused-parameter)
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_options(FMLUMECore PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
+endif()
+
+if(FMLUME_BUILD_TESTS)
+    enable_testing()
 endif()
 
 # ---------------------------------------------------------------- Plug-in
@@ -108,11 +142,28 @@ if(FMLUME_BUILD_PLUGIN)
         target_link_libraries(fmlume-uisnap PRIVATE FMLUMECore FMLUMEFactoryData juce::juce_audio_utils
             PUBLIC juce::juce_recommended_config_flags)
     endif()
+
+    if(FMLUME_BUILD_TESTS)
+        # Development tools that need the processor (JUCE): the record tool used to compare two builds
+        # (tools/QaDump) and the plug-in level regression tests (tests/Plugin, docs/TEST_PLAN.md).
+        juce_add_console_app(fmlume-qa PRODUCT_NAME "fmlume-qa")
+        target_sources(fmlume-qa PRIVATE tools/QaDump/main.cpp ${FMLUME_PLUGIN_SOURCES})
+        juce_add_console_app(FMLUMEPluginTests PRODUCT_NAME "FMLUMEPluginTests")
+        file(GLOB FMLUME_PLUGIN_TEST_SOURCES CONFIGURE_DEPENDS tests/Plugin/*.cpp tests/Plugin/*.h)
+        target_sources(FMLUMEPluginTests PRIVATE ${FMLUME_PLUGIN_TEST_SOURCES} ${FMLUME_PLUGIN_SOURCES})
+        target_include_directories(FMLUMEPluginTests PRIVATE tests)
+        foreach(tool fmlume-qa FMLUMEPluginTests)
+            target_compile_definitions(${tool} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=0
+                FMLUME_HAS_FACTORY_DATA=1 FMLUME_DEV_BUILD=1 FMLUME_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+            target_link_libraries(${tool} PRIVATE FMLUMECore FMLUMEFactoryData juce::juce_audio_utils
+                PUBLIC juce::juce_recommended_config_flags)
+        endforeach()
+        add_test(NAME fmlume_plugin COMMAND FMLUMEPluginTests)
+    endif()
 endif()
 
 # ---------------------------------------------------------------- Tests / tools
 if(FMLUME_BUILD_TESTS)
-    enable_testing()
     add_subdirectory(tools)
     add_subdirectory(tests)
 endif()

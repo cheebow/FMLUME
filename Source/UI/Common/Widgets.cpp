@@ -1,4 +1,5 @@
 #include "UI/Common/Widgets.h"
+#include "Core/NumberText.h"
 
 namespace ui
 {
@@ -25,6 +26,14 @@ LumeSlider::LumeSlider()
     setColour (juce::Slider::rotarySliderFillColourId, col::accent);
     setColour (juce::Slider::trackColourId, col::accent);
     setWantsKeyboardFocus (false); // keys belong to the host
+}
+
+double LumeSlider::getValueFromText (const juce::String& text)
+{
+    const juce::String unit = typedUnit.isNotEmpty() ? typedUnit : getTextValueSuffix();
+    const auto typed = fmlume::text::parseValueText (text.toStdString(), unit.toStdString());
+    if (! typed.has_value()) return getValue(); // not a number: nothing changes
+    return typedToValue ? typedToValue (*typed) : *typed;
 }
 
 void LumeSlider::mouseDown (const juce::MouseEvent& e)
@@ -96,6 +105,8 @@ HostKnob::HostKnob (FmlumeAudioProcessor& p, const juce::String& paramId, const 
     attachment = std::make_unique<juce::SliderParameterAttachment> (*param, slider);
     slider.textFromValueFunction = [this] (double v) { return param->getText (param->convertTo0to1 ((float) v), 16) + (param->getLabel().isNotEmpty() ? " " + param->getLabel() : juce::String()); };
     slider.updateText();
+    slider.typedUnit = param->getLabel();
+    slider.typedToValue = [this] (double v) { return (double) param->convertFrom0to1 (param->getValueForText (juce::String (v, 9))); }; // the parameter's own rule (percent, range)
     slider.onReset = [this] {
         param->beginChangeGesture();
         param->setValueNotifyingHost (param->getDefaultValue());
@@ -112,9 +123,10 @@ ModelKnob::ModelKnob (Ctx& c, int paramCode, const juce::String& text) : Knob (t
     slider.textFromValueFunction = [this] (double v) {
         return code < 0 ? juce::String() : juce::String (fmlume::formatParamValue (code, fmlume::fromNorm (fmlume::paramDesc (code), (float) v)));
     };
-    slider.valueFromTextFunction = [this] (const juce::String& t) {
-        if (code < 0) return 0.0;
-        return (double) fmlume::toNorm (fmlume::paramDesc (code), t.trim().getFloatValue());
+    slider.typedToValue = [this] (double v) {
+        if (code < 0) return slider.getValue();
+        const auto& d = fmlume::paramDesc (code);
+        return (double) fmlume::toNorm (d, (float) juce::jlimit ((double) d.min, (double) d.max, v)); // limited as a double: 1e300 is not a float
     };
     slider.onValueChange = [this] {
         if (updating || code < 0) return;
@@ -143,6 +155,7 @@ void ModelKnob::setCode (int paramCode)
     {
         const auto& d = fmlume::paramDesc (code);
         slider.getProperties().set ("bipolar", d.min < 0.0f);
+        slider.typedUnit = d.unit;
         slider.setTooltip (juce::String (fmlume::paramDisplayName (code)) + "  [" + juce::String (fmlume::paramCodeToId (code)) + "]");
     }
     refresh();

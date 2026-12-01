@@ -1,6 +1,7 @@
 #pragma once
 #include "Core/PatchController.h"
 #include "DSP/FM/SynthEngine.h"
+#include "Plugin/HostNotifier.h"
 #include "Presets/PresetManager.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <mutex>
@@ -8,6 +9,13 @@
 // Host-facing wrapper. The audio thread only touches `engine`, the parameter atomics and the
 // lock-free UI note queue; the editable model lives in `controller` behind `modelMutex`
 // (message thread + state save/restore threads, never the audio thread).
+//
+// State rules (docs/ARCHITECTURE.md "State and host notification"):
+//  - The whole sound (patch + the host parameters a preset stores) is replaced inside `modelMutex`,
+//    so a state that is read (getStateInformation) is always one sound, never half of two.
+//  - The host is never called while `modelMutex` is held: parameter notifications raised inside it
+//    are collected by `hostNotifier` and delivered after the lock is released (HostNotifier.h).
+//  - File work (presets, favourites) is never done inside `modelMutex`.
 class FmlumeAudioProcessor final : public juce::AudioProcessor,
                                    private juce::Timer
 {
@@ -48,10 +56,17 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    // The host's (wrapper's) listeners are kept by the relay; JUCE's own list holds only the relay.
+    void addListener (juce::AudioProcessorListener* listener) override { hostNotifier.add (listener); }
+    void removeListener (juce::AudioProcessorListener* listener) override { hostNotifier.remove (listener); }
+
     // ---- model access for the editor (message thread) -----------------------------------
     template <typename Fn>
     auto withModel (Fn&& fn)
     {
+        // Declared before the lock: what `fn` makes JUCE tell the host (a preset load sets host
+        // parameters) is delivered after the lock is released.
+        HostNotifier::Deferral notifications (hostNotifier);
         std::lock_guard<std::recursive_mutex> lock (modelMutex);
         return fn (controller);
     }
@@ -63,8 +78,15 @@ public:
 
     // Preset operations (message thread). Return an error message, empty on success.
     juce::String loadPresetIndex (int listIndex);
-    juce::String savePreset (const juce::String& name, bool overwrite);
-    juce::String exportPreset (const juce::File& file);
+    // `replacing`: nullptr = save only as a new file; otherwise the file the user agreed to replace
+    // (PresetManager::saveTarget at the time of the question). `outcome` tells "exists" (a file of
+    // that name is there and was not agreed on) and "changed" (it is no longer the agreed file) apart.
+    juce::String savePreset (const juce::String& name, const fmlume::files::FileStamp* replacing = nullptr,
+                             fmlume::PresetManager::SaveOutcome* outcome = nullptr);
+    // `chosen`: the file the user picked in the save dialog (which asked before replacing exactly
+    // that name). The extension is completed to ".fmlume"; if that makes it another file, that
+    // file is never replaced. `written` receives the file that was written.
+    juce::String exportPreset (const juce::File& chosen, juce::File* written = nullptr);
     // Adds the file to the user presets and loads it. `notice`: something the user should know (e.g. an old
     // Morph preset whose second sound was dropped).
     juce::String importPreset (const juce::File& file, juce::String* importedName = nullptr, juce::String* notice = nullptr);
@@ -76,8 +98,11 @@ public:
     void stepPreset (int delta);
 
     // On-screen keyboard / audition notes (lock-free hand-over to the audio thread).
+    // Call from the message thread only (one writer). Notes pressed while the audio is not running
+    // are not played later; a key release is never lost (see processBlock).
     void uiNote (int note, float velocity, bool on);
     void auditionChord();
+    static constexpr juce::uint32 kStaleUiNoteMs = 500;
     static constexpr int kAuditionNotes[2] = { 60, 67 }; // C4 + G4
     // On-screen wheels (bend -1..1, mod 0..1) and the values last received over MIDI (for display).
     void setUiPitchBend (float v) noexcept { uiBend.store (v); uiBendDirty.store (true); }
@@ -88,6 +113,10 @@ public:
     // Meters
     float getPeak (int ch) const { return engine.getPeak (ch); }
 
+private:
+    HostNotifier hostNotifier; // before every other member: created first, destroyed last
+
+public:
     juce::AudioProcessorValueTreeState apvts;
 
     static constexpr const char* kMacroIds[8] = { "macro.1", "macro.2", "macro.3", "macro.4", "macro.5", "macro.6", "macro.7", "macro.8" };
@@ -115,9 +144,12 @@ private:
     std::atomic<float>* pArp = nullptr; std::atomic<float>* pGate = nullptr;
 
     // UI -> audio note queue
-    struct UiNote { uint8_t note, velocity; bool on; };
+    struct UiNote { uint8_t note, velocity; bool on; juce::uint32 ms; };
+    bool pushUiNote (const UiNote&);
     juce::AbstractFifo uiFifo { 128 };
     UiNote uiNotes[128] {};
+    std::atomic<bool> uiOverflow { false }; // an event did not fit: the audio thread releases every on-screen note
+    bool uiDown[128] {};                    // audio thread: on-screen / audition notes handed to the engine, not yet released
     int auditionOffCountdown = -1;
     std::atomic<float> uiBend { 0.0f }, uiMod { 0.0f }, midiBend { 0.0f }, midiMod { 0.0f };
     std::atomic<bool> uiBendDirty { false }, uiModDirty { false }, midiBendDirty { false }, midiModDirty { false };

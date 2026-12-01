@@ -1055,7 +1055,16 @@ void SynthEngine::process (float* left, float* right, int n, const MidiEvent* ev
     auto& d = *impl;
     if (n <= 0)
     {
-        for (int i = 0; i < numEvents && d.numCarry < 64; ++i) { d.carry[d.numCarry] = events[i]; d.carry[d.numCarry++].offset = 0; }
+        int i = 0;
+        for (; i < numEvents && d.numCarry < 64; ++i) { d.carry[d.numCarry] = events[i]; d.carry[d.numCarry++].offset = 0; }
+        if (i < numEvents)
+        {
+            // More events came with empty blocks than can be kept for the next block. The rest is
+            // dropped; it may contain note-offs, so the last place tells the next block to release
+            // everything (the events of that block itself follow it and are played normally).
+            d.carry[63] = MidiEvent {};
+            d.carry[63].type = MidiEvent::AllNotesOff;
+        }
         return;
     }
 
@@ -1089,7 +1098,16 @@ void SynthEngine::process (float* left, float* right, int n, const MidiEvent* ev
     {
         int k = 0;
         for (; k < d.numCarry; ++k) d.inBuf[k] = d.carry[k];
-        for (int i = 0; i < numEvents && k < kMaxSeqEvents; ++i) d.inBuf[k++] = events[i];
+        int i = 0;
+        for (; i < numEvents && k < kMaxSeqEvents; ++i) d.inBuf[k++] = events[i];
+        if (i < numEvents)
+        {
+            // Carried events plus this block's do not fit: the end of the block is dropped (also an
+            // All Notes Off the processor may have put there), so everything is released instead.
+            d.inBuf[k - 1] = MidiEvent {};
+            d.inBuf[k - 1].type = MidiEvent::AllNotesOff;
+            d.inBuf[k - 1].offset = n - 1;
+        }
         d.numCarry = 0;
         in = d.inBuf;
         numIn = k;

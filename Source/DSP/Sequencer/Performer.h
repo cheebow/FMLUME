@@ -30,10 +30,10 @@ public:
     int getNumHeld() const { return numHeld; }
 
 private:
-    struct Scheduled { int64_t time; MidiEvent ev; uint32_t order; };
+    struct Scheduled { int64_t time; MidiEvent ev; uint32_t order; bool deferredOff = false; }; // deferredOff: see genNoteOff
     struct Held { uint8_t note; uint8_t vel; };
 
-    void schedule (int64_t time, MidiEvent ev);
+    void schedule (int64_t time, MidiEvent ev, bool deferredOff = false);
     void inputNoteOn (int note, int vel, int64_t now, const PerformanceState& perf, bool arp);
     void inputNoteOff (int note, int64_t now, bool arp);
     void genNoteOn (int note, int vel, int64_t time);
@@ -52,6 +52,7 @@ private:
     int64_t blockStart = 0;
     Scheduled sched[kMaxSched];
     int numSched = 0;
+    bool lostNoteEnd = false;     // an event that ends notes did not fit into `sched` in this block: see process
     uint32_t orderCounter = 0;
 
     // Chord bookkeeping: which generated notes each physical key produced.

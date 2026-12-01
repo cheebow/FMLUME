@@ -4,13 +4,26 @@
 #include <functional>
 #include <typeinfo>
 
+// A picture is never written over an existing file (LEGACY-012): the tool is run with a new, empty
+// output folder each time. A name that is taken is skipped and reported.
+static int skippedExisting = 0;
+static bool writePng (const juce::Image& image, const juce::File& file)
+{
+    if (file.exists())
+    {
+        ++skippedExisting;
+        std::printf ("NOT WRITTEN (exists already): %s\n", file.getFullPathName().toRawUTF8());
+        return false;
+    }
+    juce::FileOutputStream out (file);
+    if (! out.openedOk()) { std::printf ("NOT WRITTEN (cannot create): %s\n", file.getFullPathName().toRawUTF8()); return false; }
+    juce::PNGImageFormat png;
+    return png.writeImageToStream (image, out);
+}
+
 static void save (juce::Component& c, const juce::File& file)
 {
-    const auto image = c.createComponentSnapshot (c.getLocalBounds(), true, 2.0f);
-    file.deleteFile();
-    juce::FileOutputStream out (file);
-    juce::PNGImageFormat png;
-    png.writeImageToStream (image, out);
+    writePng (c.createComponentSnapshot (c.getLocalBounds(), true, 2.0f), file);
 }
 
 static void clickButton (juce::Component& root, const juce::String& text)
@@ -53,9 +66,7 @@ struct SnapshotApp final : public juce::JUCEApplication
                 const float canvas = tokens.size() > 4 ? tokens[4].getFloatValue() : 1024.0f;
                 svg->draw (g, 1.0f, juce::AffineTransform::scale ((float) size / canvas));
                 const auto out = juce::File::getCurrentWorkingDirectory().getChildFile (tokens[2].unquoted());
-                out.deleteFile();
-                juce::FileOutputStream stream (out);
-                juce::PNGImageFormat().writeImageToStream (image, stream);
+                writePng (image, out);
             }
             quit();
             return;
@@ -155,8 +166,10 @@ struct SnapshotApp final : public juce::JUCEApplication
         // stores (macros, ...), through the real processor and editor. Writes the header before / after.
         if (tokens.size() >= 1 && tokens[0] == "--check-edited")
         {
-            const juce::File out (tokens.size() > 1 ? tokens[1].unquoted() : juce::File::getCurrentWorkingDirectory().getFullPathName());
-            out.createDirectory();
+            // pictures of the header only when a folder is named (nothing goes to the current directory by default)
+            const bool pictures = tokens.size() > 1;
+            const juce::File out (pictures ? juce::File::getCurrentWorkingDirectory().getChildFile (tokens[1].unquoted()) : juce::File());
+            if (pictures) out.createDirectory();
             auto processor = std::make_unique<FmlumeAudioProcessor>();
             processor->prepareToPlay (48000.0, 512);
             std::unique_ptr<juce::AudioProcessorEditor> ed (processor->createEditor());
@@ -173,12 +186,12 @@ struct SnapshotApp final : public juce::JUCEApplication
             auto* header = findOf<ui::Header> (*ed);
             pump();
             expect (false, "after loading the first preset");
-            if (header != nullptr) save (*header, out.getChildFile ("header_clean.png"));
+            if (header != nullptr && pictures) save (*header, out.getChildFile ("header_clean.png"));
             const float macro = processor->apvts.getParameter ("macro.1")->getValue();
             setNorm ("macro.1", macro > 0.5f ? macro - 0.3f : macro + 0.3f);
             pump();
             expect (true, "macro 1 moved");
-            if (header != nullptr) save (*header, out.getChildFile ("header_edited.png"));
+            if (header != nullptr && pictures) save (*header, out.getChildFile ("header_edited.png"));
             setNorm ("macro.1", macro);
             pump();
             expect (false, "macro 1 back on the stored value");
@@ -195,7 +208,7 @@ struct SnapshotApp final : public juce::JUCEApplication
             processor->stepPreset (1);
             pump();
             expect (false, "next preset loaded");
-            if (header != nullptr) save (*header, out.getChildFile ("header_next.png"));
+            if (header != nullptr && pictures) save (*header, out.getChildFile ("header_next.png"));
             ed.reset();
             processor.reset();
             setApplicationReturnValue (problems == 0 ? 0 : 1);
@@ -262,7 +275,20 @@ struct SnapshotApp final : public juce::JUCEApplication
             quit();
             return;
         }
-        const juce::File dir (args.unquoted().isEmpty() ? juce::File::getCurrentWorkingDirectory().getFullPathName() : args.unquoted());
+        // Pictures of every page. The output folder must be named (nothing is written to the current
+        // directory by default, and "--help" or a mistyped option writes nothing).
+        if (tokens.isEmpty() || tokens[0].startsWith ("-"))
+        {
+            std::printf ("usage: fmlume-uisnap <output folder>            pictures of every page\n"
+                         "       fmlume-uisnap --guide <output folder>    pictures for docs/USER_GUIDE.md\n"
+                         "       fmlume-uisnap --icon <in.svg> <out.png> [size] [canvas]\n"
+                         "       fmlume-uisnap --check-keys | --check-fit | --check-edited [folder]\n"
+                         "Existing files are never replaced: use a new, empty folder.\n");
+            setApplicationReturnValue (2);
+            quit();
+            return;
+        }
+        const juce::File dir (args.unquoted());
         dir.createDirectory();
         auto processor = std::make_unique<FmlumeAudioProcessor>();
         processor->prepareToPlay (48000.0, 512);
@@ -357,6 +383,7 @@ struct SnapshotApp final : public juce::JUCEApplication
         }
         editor.reset();
         processor.reset();
+        if (skippedExisting > 0) setApplicationReturnValue (1);
         quit();
     }
     void shutdown() override {}

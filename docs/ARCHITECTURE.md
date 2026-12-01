@@ -51,9 +51,24 @@ UI ──edit()──▶ PatchController (Canonical Model, Undo)
                                                                          │ 構造同一 & 非強制 → 現行スロットをインプレース更新
                                                                          └ それ以外 → 次のリングスロットへ（新世代）
 APVTS（ホスト公開24パラメーター） ──atomic読み出し──────────▶ HostParams（毎ブロック）
-UI鍵盤 / 試聴 ──juce::AbstractFifo（ロックフリー）────────▶ MidiEvent
-状態保存/復元 ── modelMutex（非RT同士のみ）── suspendProcessing で一括反映
+UI鍵盤 / 試聴 ──juce::AbstractFifo（ロックフリー）────────▶ MidiEvent（古い Note On は捨てる。Note Off は失わない）
+状態保存/復元 ── modelMutex（非RT同士のみ）── suspendProcessing で一括反映 ── ロックを離してからホストへ通知（HostNotifier）
 ```
+
+### 状態とホストへの通知（State and host notification、D-064）
+
+- **音色全体の入れ替え**（プリセットの読み込み、新しい音色、プロジェクトの状態の復元）は、`modelMutex` の中で、パッチと「プリセットが持つホストパラメーター」（APVTS の値まで）を確定する。`getStateInformation` も同じロックを取るので、読める状態は常に 1 つの音色で、2 つの音色の半分ずつにはならない。
+- **`modelMutex` を持ったままホストを呼ばない。** プロセッサーは `addListener` / `removeListener` を上書きして、ホスト（ラッパー）のリスナーを中継 `HostNotifier`（`Source/Plugin/HostNotifier.*`）に預かる。ロックの中で JUCE が出した通知（ジェスチャーの開始・値の変更・ジェスチャーの終了）は、そのスレッドの `HostNotifier::Deferral` が貯め、**ロックを離したあとに、同じスレッドで、同じ順序・同じ値で**渡す。`Deferral` はロックより先に（外側で）作る（`withModel` と `setStateInformation`）。通常の編集やオートメーションの通知は、貯めずにその場で渡る。
+- 貯めた通知を渡している途中で、別の入れ替えが確定していたら（別スレッドの復元、ホストが通知の中から呼び返した復元）、残りの値は渡さない（あとの入れ替えが全パラメーターを通知する。古い値を新しい状態のあとから渡さない）。開始を渡したジェスチャーの終了は渡す。
+- 状態の復元は、検証をすべて終えてから適用し、通知も含めて呼び出したスレッドの中で終わる（メッセージループに頼らない）。拒否した理由の文字列は、ロックの中で写し取る（LEGACY-016）。
+- 保存（`savePreset`）・Import・Export の**ファイル操作は `modelMutex` の外**で行う。保存は、音色を写し取ったときの `PatchController::soundGeneration()` を、書き終えたあとに比べ、進んでいたら（そのあいだに別スレッドが状態を復元した）、いまの音色に保存した名前や「保存済み」の印を付けない。
+- 既知の制限は `docs/MAINTENANCE_REPORT.md` §6。
+
+### ユーザープリセットのフォルダー（D-064）
+
+- 製品版と「FMLUME Dev」、Standalone とホストの中のすべてのインスタンスが、1 つのフォルダーを共有する。フォルダーを変える操作（保存、削除、Import、お気に入り）は、`files::FolderLock`（フォルダーの中の `.lock` への `flock`）を取り、**その中でフォルダーのいまの状態を見てから**書く。ロックが取れなければ、何も変えずに理由を返す。
+- 書き込みは `files::SafeFileWriter`（`Source/Presets/SafeFile.*`）: 同じフォルダーの自分だけの一時ファイル（`O_EXCL`）に書き、書き込み・`fsync`・クローズを確かめてから、1 回の操作で名前を与える。新規は何も置き換えない（`renamex_np` の `RENAME_EXCL`）。失敗しても既存のファイルはそのまま。
+- 上書きと削除は、ユーザーが確認した時点のファイル（`files::FileStamp`: デバイス、inode、サイズ、更新時刻）と、実行の時点のファイルを、ロックの中で照合する。違えば何もしない（`SaveOutcome::changed`）。一覧の項目は、読んだ時点の `FileStamp` を持つ。
 
 - オーディオスレッドは割当て・mutex・I/O・JSON・ログを行わない。テスト `Real-time safety` と `Five-minute stress` が `operator new` フックで検証している。
 - `modelMutex` はメッセージスレッドと状態保存スレッドの間だけで使い、オーディオスレッドは触れない。
@@ -111,7 +126,10 @@ MIDI + UIノート ─▶ Performer（Chord → Arp → サンプルオフセッ
 | `PatchController` | 編集の唯一の入口。編集→検証→Undo積み→エンジン送信。Explorer（生成/試聴/採用/履歴20）、Undo/Redo（64段、ノブドラッグは1段に集約） |
 | `SoundExplorer` | PCG32による決定論的な8候補生成。Lock、方向バイアス、安全性チェック（オフラインレンダーで無音・過大・非有限を排除）、重複抑制、ラウドネス補正、フォールバック |
 | `PresetSerializer` | `.fmlume` JSON の読み書き、厳格な検証、schema 0 / 1 → 2 マイグレーション、プロジェクト状態 |
-| `PresetManager` | ファクトリー（埋め込み）＋ユーザーフォルダの走査、検索、タグ、お気に入り、保存/Import/Export |
+| `PresetManager` | ファクトリー（埋め込み）＋ユーザーフォルダの走査、検索、タグ、お気に入り、保存/Import/Export。フォルダーを変える操作は `FolderLock` の中で、版（`FileStamp`）を照合して行う |
+| `files::SafeFileWriter` / `FolderLock`（`Presets/SafeFile.*`） | 既存のファイルを壊さない書き込み、置き換えない新規作成、フォルダーの排他 |
+| `HostNotifier`（`Plugin/HostNotifier.*`） | ホストへの通知の中継。`modelMutex` の中で出た通知を貯め、ロックを離してから渡す |
+| `text::parseValueText`（`Core/NumberText.*`） | 数値の入力欄とホストのパラメーター文字列の厳密な解釈（全体が 1 つの数値でなければ値なし） |
 | `FmlumeAudioProcessor` | APVTS、MIDI/トランスポート変換、状態保存、レイテンシ報告、CPUメーター |
 | `FmlumeAudioProcessorEditor` | Header / SimplePage / AdvancedPage（5タブ）/ 画面鍵盤。30Hzタイマーでモデルのバージョン番号を監視して再描画 |
 

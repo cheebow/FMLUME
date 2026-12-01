@@ -124,6 +124,7 @@ bool PatchController::adopt (const Preset& p, bool edited)
     current = p;
     sanitizeTargets (current.data);
     dirty = edited;
+    ++generation;
     push (true);
     return true;
 }

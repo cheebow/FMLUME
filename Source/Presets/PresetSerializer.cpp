@@ -861,11 +861,20 @@ bool stateFromJson (const std::string& text, Preset& out, HostParams& host, std:
     r.num (*h, "detune", "host", hp.detune);
     r.num (*h, "spread", "host", hp.spread);
     r.integer (*h, "quality", "host", hp.quality, 0, 2);
+    // Every element of host.macros / host.quick must be a number. 0.1.0 put 0.5 in the place of a
+    // string, null or boolean and restored the rest: a damaged state came back as another sound.
+    // No version ever wrote such an element (a value that is not finite makes stateToJson refuse),
+    // so the state is refused as a whole, like any other field of the wrong type (LEGACY-009).
+    const auto element = [&r] (const Json& v, const char* what, int i, float& out) {
+        if (! v.isNumber()) { r.fail (std::string ("host.") + what, "wrong type in element " + std::to_string (i)); return; }
+        if (! (std::fabs (v.number) <= 1.0e30)) { r.fail (std::string ("host.") + what, "number out of range"); return; }
+        out = (float) v.number;
+    };
     if (const Json* m = r.array (*h, "macros", "host", kNumMacros))
-        for (int i = 0; i < kNumMacros; ++i) hp.macro[(size_t) i] = m->items[(size_t) i].isNumber() ? (float) m->items[(size_t) i].number : 0.5f;
+        for (int i = 0; i < kNumMacros; ++i) element (m->items[(size_t) i], "macros", i, hp.macro[(size_t) i]);
     r.boolean (*h, "fxBypassAll", "host", hp.fxBypassAll);
     if (const Json* q = r.array (*h, "quick", "host", kNumQuick))
-        for (int i = 0; i < kNumQuick; ++i) hp.quick[(size_t) i] = q->items[(size_t) i].isNumber() ? (float) q->items[(size_t) i].number : 0.5f;
+        for (int i = 0; i < kNumQuick; ++i) element (q->items[(size_t) i], "quick", i, hp.quick[(size_t) i]);
     r.boolean (*h, "arpEnabled", "host", hp.arpEnabled);
     r.boolean (*h, "gateEnabled", "host", hp.gateEnabled);
     if (! r.ok()) return failWith (r.error);
