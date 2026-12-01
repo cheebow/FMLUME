@@ -195,6 +195,8 @@ void FmlumeAudioProcessor::applyHostValues (const HostParams& h)
     // Called inside modelMutex, at the end of every replacement of the whole sound (preset load,
     // new sound, restored state): notifications still waiting from an older replacement are void.
     hostNotifier.soundReplaced();
+    // (after the patch was handed to the engine: controller.loadPreset / setState send it first)
+    engine.soundReplaced();
 }
 
 bool FmlumeAudioProcessor::isPresetDirty()

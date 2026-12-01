@@ -24,6 +24,10 @@ public:
         dT = std::min (std::max (drive, 0.0f), 1.0f);
         if (first) { g = gT; k = kT; d = dT; first = false; }
     }
+    // Ends the glide: the coefficients are at their targets now, and the next setTarget takes its
+    // values at once as well. Only for a filter that is not processing; the audio state is left
+    // alone (see SynthEngine::soundReplaced).
+    void snapNextTarget() { g = gT; k = kT; d = dT; first = true; }
     bool isIdentity() const { return type == FilterType::Off && dT <= 0.0f && d <= 1.0e-5f; }
 
     void process (float* l, float* r, int n)

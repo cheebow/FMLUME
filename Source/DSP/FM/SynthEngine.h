@@ -34,6 +34,15 @@ public:
     // forceNewGeneration: true for preset loads / Explorer previews; false for incremental edits,
     // which update the sounding patch in place when the structure (graph, waveforms) is unchanged.
     bool setPatch (const PatchData& data, bool forceNewGeneration = true, std::string* error = nullptr);
+    // Tells the engine that the whole sound was just replaced (preset load, restored project state),
+    // as opposed to an edit. Call after setPatch, from any thread. If nothing is sounding at the next
+    // block (no voice, and the voice path has run out: more than 0.25 s of silence), the global
+    // filter starts the new sound at its own cutoff / resonance / drive instead of gliding there from
+    // the previous sound's: while idle the filter is not processed, so its glide would otherwise
+    // only happen under the first note, however long after the switch (D-065). Nothing else is
+    // touched: LFO and operator phases, the clock, effect tails, held keys and the pedal stay as they
+    // are, and while anything sounds the call has no effect at all.
+    void soundReplaced() noexcept { restartIfIdle.store (true, std::memory_order_release); }
     static int latencyForQuality (int quality); // host samples, includes the FX chain's fixed latency
     int getLatencySamples() const { return latencyForQuality (activeQuality.load()); }
     // Largest number of simultaneous notes for a polyphony / unison setting (SPEC §5.1 budget).
@@ -59,5 +68,6 @@ private:
     std::atomic<float> meterPeak[2] { { 0.0f }, { 0.0f } };
     std::atomic<uint32_t> consumedGen { 0 };
     std::atomic<int> activeQuality { 1 };
+    std::atomic<bool> restartIfIdle { false };
 };
 } // namespace fmlume

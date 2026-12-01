@@ -1072,6 +1072,15 @@ void SynthEngine::process (float* left, float* right, int n, const MidiEvent* ev
     d.applyIncoming();
     d.hostNow = host;
 
+    // The whole sound was replaced (soundReplaced). Only if the voice path is idle: no voice, and the
+    // tail after the last one has run out, so the filter is not being processed any more.
+    if (restartIfIdle.exchange (false, std::memory_order_acq_rel) && d.silentSamples >= (int) (Impl::kTailSeconds * d.sr))
+    {
+        bool anyVoice = false;
+        for (int i = 0; i < kMaxPolyphony; ++i) anyVoice = anyVoice || d.voices[(size_t) i].active;
+        if (! anyVoice) d.filter.snapNextTarget();
+    }
+
     // Quality switch: fade everything, then rebuild at the next silent block boundary.
     const int wantQ = std::min (std::max (host.quality, 0), 2);
     if (wantQ != activeQuality.load (std::memory_order_relaxed))

@@ -7,6 +7,6 @@ target_link_libraries(FMLUMETests PRIVATE FMLUMECore)
 target_compile_definitions(FMLUMETests PRIVATE
     FMLUME_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 # One CTest entry per test group (file-level tag) keeps failures readable.
-foreach(group dsp unit integration stress files presetguard numbertext statesafety midi realtime)
+foreach(group dsp unit integration stress files presetguard numbertext statesafety midi realtime soundswitch)
     add_test(NAME fmlume_${group} COMMAND FMLUMETests ${group})
 endforeach()

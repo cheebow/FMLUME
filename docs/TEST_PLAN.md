@@ -52,7 +52,7 @@
 | ホスト適合 | `auval -v aumu Fmld Chbw`（開発用。製品版は `Fmlu`）、`pluginval --strictness-level 10`（VST3 / AU） |
 | Intel | `arch -x86_64 build/tests/Release/FMLUMETests`（Rosetta 上で x86_64 スライスを実行） |
 
-## 品質改善（D-064）の回帰テスト
+## 品質改善（D-064 / D-065）の回帰テスト
 
 `FMLUMETests`（Core。グループ名を引数に渡す）と `FMLUMEPluginTests`（プロセッサーを使う。`tests/Plugin/`、JUCE が要る）。どちらも一時フォルダーだけを使う（`FMLUME_TEST_TEMP_DIR` で場所を変えられる。`FMLUMEPluginTests` は `HOME` も一時フォルダーに向ける）。
 
@@ -64,6 +64,7 @@
 | `statesafety` | Core | LEGACY-009: 壊れた `host.macros` / `host.quick` などで状態全体を拒否し、出力に触れない |
 | `midi` | Core | 同じ位置の Note On / Off が鳴り続けない、同じ位置の Off + On は再発音のまま、全演奏モードのランダム打鍵が最後に無音。処理できる量を超える入力（N-1）: ノートだけの洪水（600 / 700 / 1,000 組）でも、押さえていた鍵の Note Off と All Notes Off が効く。0 サンプルのブロックからの持ち越しのあふれ、サステインペダル、全演奏モード（離さないままの鍵、ストラムの待機中の音を含む）で鳴り残らず、そのあと通常の演奏に戻る。処理できる量のブロックでは何も離さない |
 | `realtime` | 両方 | 準備より大きいブロック・1 サンプル・0 サンプルで同じ音・確保 0、長い SysEx、イベントの洪水（コントローラー、ノートだけ、プロセッサーの 2,048 件超、0 サンプルのブロックのあと）、モノラルの大きなブロック。**確保の計測（N-3）**: `AllocationScope` は `operator new` に加えて、macOS の `malloc_logger` で `malloc` / `calloc` / `realloc` / `free` を数える（JUCE の `HeapBlock` や `MidiBuffer` は `operator new` を通らない）。ステレオとモノラルで、可変・極小・0 サンプル・準備より大きいブロック、長い SysEx、洪水と N-1 の回復、画面鍵盤と試聴、バイパス、プリセットの読み込みと状態の復元、D-065 の初期化を通して 0 件。ASan / TSan は自前のアロケーターを使い `malloc_logger` を呼ばないので、その下では `operator new` だけを数える（テストが、どちらの状況かを出力する） |
+| `soundswitch` | 両方 | D-065: 無音時の入れ替えで最初の音が「最初からその音色」と同じ、鳴っている間は 0.1.0 と同じ、自走する部分に触れない、準備の前後どちらで復元しても同じ、編集は従来どおり滑る。`FMLUME_SOUNDSWITCH_FULL=1` で全音色 |
 | `hostnotify` | Plugin | R-1: 通知の中で別スレッドの状態取得・復元を待っても終わる、読める状態は入れ替え後の音色そのもの、順序・値・スレッド、古い通知を渡さない、再入、並行 |
 | `state` | Plugin | 0.1.0 のソースが書いた状態（`tests/Fixtures/state-0.1.0/`）がバイト単位で戻る、壊れた状態で何も変わらない、保存中の復元、有限でないホストの値 |
 | `params` / `numberinput` | Plugin | ホストのパラメーター文字列と、エディターの全スライダーの値の欄 |

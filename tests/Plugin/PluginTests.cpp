@@ -1129,3 +1129,125 @@ FM_TEST ("export", "Export completes the extension and never replaces a file the
     CHECK (temporaries == 0);
 }
 
+// ================================================================================ sound switch
+namespace
+{
+// A state without effects and without anything that depends on what was played before, with a
+// low-pass filter at `cutoff`: what the first note sounds like is then decided by the filter alone.
+juce::MemoryBlock filterBlob (float cutoff)
+{
+    return blobFor (Category::Pluck, [cutoff] (Preset& p, HostParams&) {
+        for (auto& proc : p.data.fx.proc) proc.enabled = false;
+        for (auto& m : p.data.sound.matrix) m.enabled = false;
+        for (auto& op : p.data.sound.engine.operators) op.keySync = true;
+        p.data.sound.engine.filter.type = FilterType::LP24;
+        fmlume::setParam (p.data, pc::filterCutoff, cutoff);
+        fmlume::setParam (p.data, pc::filterRes, 0.5f);
+    });
+}
+std::vector<float> firstNote (FmlumeAudioProcessor& p, double seconds = 0.5)
+{
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 110), 0);
+    std::vector<float> out;
+    run (p, seconds, &midi, 64, &out);
+    return out;
+}
+double maxDiff (const std::vector<float>& a, const std::vector<float>& b, size_t from, size_t to)
+{
+    double m = 0.0;
+    for (size_t i = from; i < to && i < a.size() && i < b.size(); ++i) m = std::max (m, (double) std::abs (a[i] - b[i]));
+    return m;
+}
+double peakOf (const std::vector<float>& a) { double m = 0.0; for (float v : a) m = std::max (m, (double) std::abs (v)); return m; }
+} // namespace
+
+FM_TEST ("soundswitch", "A state restored before or after prepareToPlay, or while idle, gives the same first note; an edit while idle still glides")
+{
+    const auto bright = filterBlob (9000.0f), dark = filterBlob (180.0f);
+    // the usual order: the project is opened, then the audio starts
+    FmlumeAudioProcessor a;
+    restore (a, bright);
+    a.setPlayConfigDetails (0, 2, 48000.0, 64);
+    a.prepareToPlay (48000.0, 64);
+    const auto reference = firstNote (a);
+    const double pk = peakOf (reference);
+    CHECK (pk > 0.01);
+
+    // the audio is prepared first, the state arrives before the first block
+    FmlumeAudioProcessor b;
+    b.setPlayConfigDetails (0, 2, 48000.0, 64);
+    b.prepareToPlay (48000.0, 64);
+    restore (b, bright);
+    CHECK (firstNote (b) == reference);
+
+    // The plug-in has been running with another sound (a closed filter), silent; then the state
+    // arrives, and the first note follows at once / after a while. 0.1.0: the filter opened under
+    // the note, starting from the other sound's cutoff.
+    for (double wait : { 0.0, 0.05, 1.0 })
+    {
+        FmlumeAudioProcessor c;
+        restore (c, dark);
+        c.setPlayConfigDetails (0, 2, 48000.0, 64);
+        c.prepareToPlay (48000.0, 64);
+        run (c, 1.0, nullptr, 64);
+        restore (c, bright);
+        if (wait > 0.0) run (c, wait, nullptr, 64);
+        const auto note = firstNote (c);
+        const double diff = maxDiff (note, reference, 0, note.size());
+        if (diff > 1.0e-4 * pk) std::printf ("    wait %.2f s: differs by %.3g of the peak\n", wait, diff / pk);
+        CHECK (diff <= 1.0e-4 * pk);
+    }
+    // the same through a preset load (what the browser and the < > buttons do) is covered by the
+    // engine tests; here: loading a preset while idle announces the replacement as well
+    {
+        FmlumeAudioProcessor c;
+        restore (c, dark);
+        c.setPlayConfigDetails (0, 2, 48000.0, 64);
+        c.prepareToPlay (48000.0, 64);
+        run (c, 1.0, nullptr, 64);
+        Preset p;
+        HostParams h;
+        std::string err;
+        CHECK (stateFromJson (jsonIn (bright).toStdString(), p, h, &err));
+        c.withModel ([&p] (PatchController& pc) { pc.loadPreset (p); return 0; });
+        CHECK (maxDiff (firstNote (c), reference, 0, reference.size()) <= 1.0e-4 * pk);
+    }
+
+    // An edit is not a replacement: turning the cutoff up while idle is heard as the short glide it
+    // always was (and ends at the same sound).
+    {
+        FmlumeAudioProcessor e;
+        restore (e, dark);
+        e.setPlayConfigDetails (0, 2, 48000.0, 64);
+        e.prepareToPlay (48000.0, 64);
+        run (e, 1.0, nullptr, 64);
+        CHECK (e.withModel ([] (PatchController& pc) { return pc.setParam (pc::filterCutoff, 9000.0f); }));
+        const auto note = firstNote (e);
+        CHECK (maxDiff (note, reference, 0, 480) > 0.01 * pk);                 // the first 10 ms differ: the glide
+        CHECK (maxDiff (note, reference, 9600, note.size()) <= 2.0e-3 * pk);   // afterwards it is the same sound
+    }
+    // While a note sounds, a restored state crosses over as before (no jump of the filter).
+    {
+        std::vector<float> out[2];
+        for (int i = 0; i < 2; ++i)
+        {
+            FmlumeAudioProcessor s;
+            restore (s, dark);
+            s.setPlayConfigDetails (0, 2, 48000.0, 64);
+            s.prepareToPlay (48000.0, 64);
+            firstNote (s, 0.3);
+            if (i == 0) restore (s, bright);
+            else
+            {
+                // the same replacement without telling the engine: only an edit of everything
+                Preset p; HostParams h; std::string err;
+                stateFromJson (jsonIn (bright).toStdString(), p, h, &err);
+                s.withModel ([&p] (PatchController& pc) { return pc.edit ([&p] (Preset& cur) { cur.data = p.data; }, true); });
+            }
+            run (s, 0.3, nullptr, 64, &out[i]);
+        }
+        CHECK (peakOf (out[0]) > 0.001);
+        CHECK (out[0] == out[1]);
+    }
+}
