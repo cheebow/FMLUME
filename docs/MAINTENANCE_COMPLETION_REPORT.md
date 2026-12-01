@@ -45,8 +45,8 @@
 |---|---|---|
 | 1 | `345c07cd1514a3b50c51a811a78806cac8a02e27` | 品質改善（D-064、LEGACY 6 件、`HostNotifier` と状態管理、プリセットとファイルの保護、数値検証、MIDI 処理と画面鍵盤、N-1〜N-3、CMake の事故防止、関連テスト、`CLAUDE.md`、`README.md`、`ARCHITECTURE.md`、`COMPATIBILITY.md`、`DECISIONS.md` の D-064、`TEST_PLAN.md`） |
 | 2 | `27b5e4a302d27cde12187cbbfc207fe20f2e0c71` | 無音時のフィルター初期化（D-065） |
-| 3 | §13 に記載（このコミット自身の SHA は、このコミットの中には書けないため） | 文書（`MAINTENANCE_*.md` 5 つ、`IMPLEMENTATION_STATUS.md`） |
-| 4 | §13 に記載 | 文書だけ: push と GitHub Actions の結果の追記 |
+| 3 | `2dad1609d479ad198459c1443d7b4dce33c49103` | 文書（`MAINTENANCE_*.md` 5 つ、`IMPLEMENTATION_STATUS.md`） |
+| 4 | 本書を含むコミット（main の先頭。自分自身の SHA は、この中には書けません） | 文書だけ: push と GitHub Actions の結果の追記 |
 
 ### 2.2 コミット 2 の中身
 
@@ -324,15 +324,59 @@
 
 ## 13. Git の整理と GitHub への push
 
-このコミット（コミット 3）の時点では、まだ行っていません。結果は、次の文書だけのコミットで、ここに追記します。
+すべての検証が成功したあとで行いました。
+
+| 項目 | 結果 |
+|---|---|
+| 作業用ブランチ | `maintenance/quality-improvement`。コミット 1〜3 を作り、main へ早送り（fast-forward）で取り込みました。3 つのコミットが main に含まれることを確かめてから、ブランチを削除しました（リモートには作っていません） |
+| push の前の確認 | `origin/main` が基準コミット `d835936` のままであること。基準からの差分に `site/` と `.github/` の変更がないこと（`pages.yml` は `site/**` の変更でだけ動く）。リリースを作るワークフローがないこと（あるのは `build.yml` と `pages.yml` だけ）。タグを作っておらず、push もしないこと |
+| push（1 回目） | `git push origin main`: `d835936..2dad160`。成功。コミット 1〜3 |
+| push で動いたもの | `build` ワークフロー 1 つだけです。GitHub Pages の公開は動いていません |
+| タグ、リリース | 変更なし。リモートのタグは `v0.1.0` だけ、リリースは「FMLUME 0.1.0」（2026-11-24）だけです |
+| push（2 回目） | 本書への追記（このコミット）。文書だけです。この push でも `build` ワークフローが動きます。その結果は、本書には書けないので、作業の完了時の報告でお伝えします |
+
+意図しない配布や正式リリースは、発生していません。
 
 ## 14. GitHub Actions の実行結果
 
-このコミットの時点では、push していないので、実行されていません。結果は、次の文書だけのコミットで、ここに追記します。
+**成功しました。`FMLUMEPluginTests` も、GitHub のランナーで動いて成功しています。**
+
+| 項目 | 結果 |
+|---|---|
+| 実行 | `build`、実行 ID 46658887408、<https://github.com/cheebow/FMLUME/actions/runs/46658887408> |
+| 対象 | コミット 3（`2dad160`）。コードは、コミット 2 と同じです |
+| ランナー | `macos-26-arm64`（`macos-latest`） |
+| 結論 | success（2026-12-01 13:40:43Z 開始、13:54:35Z 終了。約 14 分） |
+| ユーザーガイドの確認（`build_guide.py --check`） | 成功 |
+| 構成（Xcode、`-DFMLUME_COPY_PLUGIN=OFF`） | 成功 |
+| ビルド（Release） | 成功（約 8 分） |
+| テスト（`ctest -C Release`） | **12 / 12 成功**（233.70 秒） |
+
+`ctest` の内訳です。
+
+| テスト | 結果 | 時間 |
+|---|---|---|
+| `fmlume_plugin`（`FMLUMEPluginTests`。エディターを作るテストを含む） | Passed | 36.53 秒 |
+| `fmlume_dsp` | Passed | 6.27 秒 |
+| `fmlume_unit` | Passed | 0.03 秒 |
+| `fmlume_integration` | Passed | 77.53 秒 |
+| `fmlume_stress` | Passed | 43.80 秒 |
+| `fmlume_files` | Passed | 0.41 秒 |
+| `fmlume_presetguard` | Passed | 0.71 秒 |
+| `fmlume_numbertext` | Passed | 0.01 秒 |
+| `fmlume_statesafety` | Passed | 0.01 秒 |
+| `fmlume_midi` | Passed | 16.47 秒 |
+| `fmlume_realtime` | Passed | 0.40 秒 |
+| `fmlume_soundswitch` | Passed | 51.47 秒 |
+
+- `MAINTENANCE_REPORT.md` §12 の 7（`FMLUMEPluginTests` が CI で動くか）は、これで確認できました。テストを外したり、無効にしたりはしていません。
+- 実行時間は、これまでの 4〜6 分から約 14 分に延びました（ビルドするターゲットとテストが増えたためです）。
+- CI が確かめたのは、Xcode でのビルドと `ctest` です。サニタイザー、pluginval、配布ビルド、署名は、CI では行っていません。
+- 記録は `build-qa/complete-evidence/ci-run.json`、`ci-run.log` にあります（Git 管理外）。
 
 ## 15. インストール済み製品とユーザーデータの前後比較
 
-作業の前と、すべての検証を終えたあとに、次の場所のファイルの一覧、更新時刻、サイズ、SHA-256 を記録して比べました。**変更はありません**（2 つの記録がバイト単位で一致。`build-qa/complete-evidence/installed-before.txt`、`installed-after-verify.txt`）。作業の前の記録は、最終レビューの前の記録とも一致しています。push と CI の確認のあとの比較は、次の文書だけのコミットで追記します。
+作業の前と、すべての検証を終えたあとに、次の場所のファイルの一覧、更新時刻、サイズ、SHA-256 を記録して比べました。**変更はありません**（2 つの記録がバイト単位で一致。`build-qa/complete-evidence/installed-before.txt`、`installed-after-verify.txt`）。作業の前の記録は、最終レビューの前の記録とも一致しています。**push と GitHub Actions の確認を終えたあとにも記録し直し、作業の前の記録と一致することを確かめました**（`installed-after.txt`）。
 
 - `/Library/Audio/Plug-Ins/VST3/FMLUME.vst3`、`/Library/Audio/Plug-Ins/Components/FMLUME.component`、`/Applications/FMLUME.app`
 - `~/Library/Audio/Plug-Ins/VST3/FMLUME Dev.vst3`、`~/Library/Audio/Plug-Ins/Components/FMLUME Dev.component`
