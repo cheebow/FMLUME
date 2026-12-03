@@ -5,6 +5,8 @@
 #include "Plugin/PluginEditor.h"
 #include "Core/Templates.h"
 #include "Presets/PresetSerializer.h"
+#include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <future>
 #include <map>
@@ -435,6 +437,92 @@ FM_TEST ("hostnotify", "Loading presets, restoring states, saving states and aud
 }
 
 // ================================================================================ state
+namespace
+{
+// Comparing the state written again after restoring a fixture with that fixture (D-066). It must be
+// the fixture, byte for byte, except for two known differences, each put back to the fixture's
+// text at its one place and nowhere else:
+//  - preset.pluginVersion: presetForSave stamps the running version, so a 0.1.0 state written again
+//    by a later version says that version. The written value must be FMLUME_VERSION_STRING.
+//  - host.gainDb, on x86_64 only: Master Gain's default (0 dB) goes through the skewed
+//    NormalisableRange (setSkewForCentre), whose float pow rounds differently on arm64 and x86_64.
+//    The fixtures were written on arm64 (-1.43051147e-06 dB); x86_64 writes 0. On arm64 the text
+//    must be identical.
+// After that, the JSON and the whole blob must be identical: every other value, the structure, the
+// metadata and anything appended stay strict. The product's behaviour is not changed by this.
+constexpr double kGainDbRounding = 1.5e-6; // the difference seen on x86_64: 1.43051147e-06 dB
+#if defined (__x86_64__) || defined (_M_X64)
+constexpr double kRestoredGainDbTolerance = kGainDbRounding;
+#else
+constexpr double kRestoredGainDbTolerance = 0.0;
+#endif
+
+juce::MemoryBlock blobOf (const juce::ValueTree& tree)
+{
+    juce::MemoryBlock data;
+    juce::MemoryOutputStream out (data, false);
+    tree.writeToStream (out);
+    return data;
+}
+
+// The text of the one value after `key` (up to the next ',' or '}'). False unless `key` is there exactly once.
+bool singleValue (const juce::String& json, const juce::String& key, int& start, int& end)
+{
+    start = json.indexOf (key);
+    if (start < 0 || json.indexOf (start + 1, key) >= 0) return false;
+    start += key.length();
+    end = start;
+    while (end < json.length() && json[end] != ',' && json[end] != '}') ++end;
+    return end > start && end < json.length();
+}
+
+bool parseFinite (const juce::String& text, double& value)
+{
+    const std::string s = text.toStdString();
+    if (s.find_first_not_of ("-+.0123456789eE") != std::string::npos) return false; // a JSON number, nothing else
+    char* stop = nullptr;
+    value = std::strtod (s.c_str(), &stop);
+    return ! s.empty() && stop == s.c_str() + s.size() && std::isfinite (value);
+}
+
+// Empty when `written` is `fixture` apart from the two known differences; otherwise the reason.
+std::string restoredStateDifference (const juce::MemoryBlock& written, const juce::MemoryBlock& fixture, double gainDbTolerance)
+{
+    if (written.isEmpty() || fixture.isEmpty()) return "empty";
+    const auto w = juce::ValueTree::readFromData (written.getData(), written.getSize());
+    const auto f = juce::ValueTree::readFromData (fixture.getData(), fixture.getSize());
+    if (! w.isValid() || ! f.isValid()) return "not a state";
+    if (blobOf (w) != written || blobOf (f) != fixture) return "does not read back to the same bytes (damaged, or extra data)";
+    juce::String wj = w.getProperty ("json").toString();
+    const juce::String fj = f.getProperty ("json").toString();
+    int ws = 0, we = 0, fs = 0, fe = 0;
+
+    if (! singleValue (wj, "\"pluginVersion\":", ws, we) || ! singleValue (fj, "\"pluginVersion\":", fs, fe))
+        return "pluginVersion is not there exactly once";
+    if (wj.substring (ws, we) != juce::String ("\"") + FMLUME_VERSION_STRING + "\"")
+        return "pluginVersion is " + wj.substring (ws, we).toStdString() + ", not the running version";
+    wj = wj.replaceSection (ws, we - ws, fj.substring (fs, fe));
+
+    if (! singleValue (wj, "\"host\":{\"gainDb\":", ws, we) || ! singleValue (fj, "\"host\":{\"gainDb\":", fs, fe))
+        return "host.gainDb is not there exactly once";
+    const auto writtenGain = wj.substring (ws, we), fixtureGain = fj.substring (fs, fe);
+    if (writtenGain != fixtureGain)
+    {
+        double a = 0, b = 0;
+        if (! (gainDbTolerance > 0)) return "host.gainDb is " + writtenGain.toStdString() + ", not " + fixtureGain.toStdString();
+        if (! parseFinite (writtenGain, a) || ! parseFinite (fixtureGain, b) || std::abs (a - b) > gainDbTolerance)
+            return "host.gainDb is " + writtenGain.toStdString() + ", outside the allowed rounding of " + fixtureGain.toStdString();
+        wj = wj.replaceSection (ws, we - ws, fixtureGain);
+    }
+
+    if (wj != fj) return "the JSON differs elsewhere";
+    auto normalised = w.createCopy();
+    normalised.setProperty ("json", wj, nullptr);
+    if (blobOf (normalised) != fixture) return "the state differs outside the JSON";
+    return {};
+}
+} // namespace
+
 FM_TEST ("state", "States written by the 0.1.0 source restore to exactly the same state")
 {
     const juce::File dir = juce::File (FMLUME_SOURCE_DIR).getChildFile ("tests/Fixtures/state-0.1.0");
@@ -449,12 +537,71 @@ FM_TEST ("state", "States written by the 0.1.0 source restore to exactly the sam
         p.addListener (&l);
         restore (p, blob);
         CHECK (p.takeStateError().isEmpty());
-        CHECK (jsonOf (p) == jsonIn (blob));
-        CHECK (stateOf (p) == blob); // byte for byte
+        // byte for byte, apart from the version stamp and, on x86_64, Master Gain's rounding (D-066)
+        const auto difference = restoredStateDifference (stateOf (p), blob, kRestoredGainDbTolerance);
+        fmtest::report (difference.empty(), "restoredStateDifference (stateOf (p), blob) is empty", __FILE__, __LINE__,
+                        (f.getFileName() + ": ").toStdString() + difference);
         CHECK (! p.isPresetDirty());
         CHECK (l.wellFormed());
         p.removeListener (&l);
     }
+}
+
+FM_TEST ("state", "D-066: the restored-state comparison lets through only the version stamp and Master Gain's rounding")
+{
+    juce::MemoryBlock fixture;
+    CHECK (juce::File (FMLUME_SOURCE_DIR).getChildFile ("tests/Fixtures/state-0.1.0/preset-000.bin").loadFileAsData (fixture));
+    const juce::String json = jsonIn (fixture);
+    CHECK (blobFromJson (json) == fixture); // the controls below are made the same way as the real states
+    const juce::String gain = "\"host\":{\"gainDb\":-1.43051147e-06,";
+    const juce::String version = "\"pluginVersion\":\"0.1.0\"";
+    CHECK (json.indexOf (gain) > 0 && json.indexOf (version) > 0);
+    const juce::String stamped = json.replace (version, juce::String ("\"pluginVersion\":\"") + FMLUME_VERSION_STRING + "\"");
+    const auto withGain = [&] (const juce::String& text) { return stamped.replace (gain, "\"host\":{\"gainDb\":" + text + ","); };
+    const auto accepted = [&] (const juce::MemoryBlock& b, double tolerance) { return restoredStateDifference (b, fixture, tolerance).empty(); };
+    const double x86 = kGainDbRounding, strict = 0.0;
+
+    // what must pass: the version stamp alone, and the rounding seen on x86_64 when it is allowed
+    CHECK (accepted (blobFromJson (stamped), strict));
+    CHECK (accepted (blobFromJson (stamped), x86));
+    CHECK (accepted (blobFromJson (withGain ("0")), x86));
+    CHECK (! accepted (blobFromJson (withGain ("0")), strict)); // arm64 stays exact
+    if (juce::String (FMLUME_VERSION_STRING) != "0.1.0")
+    {
+        CHECK (! accepted (fixture, strict)); // the version must be the running one
+        CHECK (! accepted (fixture, x86));
+    }
+
+    // Master Gain beyond the rounding
+    for (const char* text : { "1e-06", "-3e-06", "0.001", "-0.1", "6", "-60", "\"0\"", "nan", "inf", "0x0", "" })
+        CHECK (! accepted (blobFromJson (withGain (text)), x86));
+    // another parameter, alone and together with the allowed rounding
+    const juce::String pan = "\"pan\":";
+    CHECK (stamped.indexOf (pan) > 0);
+    const juce::String panAt = stamped.substring (stamped.indexOf (pan), stamped.indexOf (pan) + pan.length() + 1);
+    const auto otherChanged = [&] (const juce::String& s) { return s.replaceFirstOccurrenceOf (panAt, pan + (panAt.getLastCharacter() == '1' ? "2" : "1")); };
+    CHECK (! accepted (blobFromJson (otherChanged (stamped)), x86));
+    CHECK (! accepted (blobFromJson (otherChanged (withGain ("0"))), x86));
+    CHECK (! accepted (blobFromJson (stamped.replaceFirstOccurrenceOf ("\"ratio\":1", "\"ratio\":1.0001")), x86));
+    CHECK (! accepted (blobFromJson (stamped.replace ("\"displayName\":\"", "\"displayName\":\"x")), x86));
+    // a different version, Master Gain missing or there twice, broken JSON, another type
+    CHECK (! accepted (blobFromJson (json.replace (version, "\"pluginVersion\":\"9.9.9\"")), x86));
+    CHECK (! accepted (blobFromJson (stamped.replace (gain, "\"host\":{")), x86));
+    CHECK (! accepted (blobFromJson (stamped.replace (gain, gain + "\"gainDb\":-1.43051147e-06,")), x86));
+    CHECK (! accepted (blobFromJson (stamped.dropLastCharacters (1)), x86));
+    CHECK (! accepted (blobFromJson (stamped, "OTHER_STATE"), x86));
+    // the blob: cut short, damaged, something appended, an extra property, empty
+    const auto good = blobFromJson (withGain ("0"));
+    juce::MemoryBlock cut (good.getData(), good.getSize() - 8), damaged (good), appended (good), empty;
+    static_cast<char*> (damaged.getData())[3] ^= 0x20;
+    appended.append ("\0\0x", 3);
+    CHECK (! accepted (cut, x86));
+    CHECK (! accepted (damaged, x86));
+    CHECK (! accepted (appended, x86));
+    CHECK (! accepted (empty, x86));
+    auto extra = juce::ValueTree::readFromData (good.getData(), good.getSize()).createCopy();
+    extra.setProperty ("extra", 1, nullptr);
+    CHECK (! accepted (blobOf (extra), x86));
 }
 
 FM_TEST ("state", "LEGACY-009 / 016: a damaged state changes nothing, tells the host nothing, and the reason reaches the editor")

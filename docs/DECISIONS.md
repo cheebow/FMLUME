@@ -478,3 +478,21 @@
   - 準備（`prepareToPlay`）の直後は元からフィルターが初期状態なので、何も変わらない。ファクトリー 152 音色のレンダリング・テンポ同期・WAV は基準とバイト単位で一致。
 - 直していないもの（測定して、そのままにした）: 切り替えから約 10 ms 以内に発音した場合の、エフェクトの並びと ON/OFF の切り替えのクロスフェード（5 ms 下げて 5 ms 上げる）と、切り替えから数十 ms の間の、両方の音色で ON のエフェクトのパラメーターのスムージング。どちらも無音の間に進んで終わるので、切り替えの直後に発音した場合にしか出ない。直すにはエフェクトの余韻が残っていないことの判定が要る。コーラスなどのエフェクト内部の LFO の位相は、仕様どおり走り続ける。
 - 互換性（`docs/COMPATIBILITY.md` §3 の 1「不具合の修正として変える」）: 変わるのは、無音の間に音色全体を入れ替えた直後の最初の発音の、頭の数ミリ秒だけ。向きは「その音色を最初から使っていた場合の音になる」。音の指紋（`sound_fingerprints.json`）は記録し直していない（変わらない）。この変更は D-064 とは別のコミットにし、単独で戻せるようにする。
+
+## D-066 0.1.0 の状態の fixture の復元テストで、x86_64 の Master Gain の丸めの差と、版の印だけを許す（2026-12-03）
+- 背景: 0.1.1 の候補の検証（`../CheebowAudioKit/docs/FMLUME_RELEASE_CANDIDATE_REPORT.md` §7.3）で、`FMLUMEPluginTests` の「States written by the 0.1.0 source restore to exactly the same state」が、x86_64（Rosetta 2）だけで不合格（fixture 8 つ × 2 つの検査）。arm64 では合格。`RELEASE_CHECKLIST.md` の「Rosetta 上で全件合格」を満たさない。
+- 原因（確かめた）: 状態を保存し直したときの `host.gainDb`（Master Gain、既定値 0 dB）が、arm64 では `-1.43051147e-06`、x86_64 では `0` になる。違いはこの 1 か所だけ（全 153 の状態で同じ違い）。Master Gain は 0 dB を中央にするために JUCE の `NormalisableRange::setSkewForCentre` を使い、正規化した値と dB の変換（`float` の `pow`）の丸めが、2 つのアーキテクチャで違う。fixture は arm64 の 0.1.0 のソースのビルドが書いたので `-1.43051147e-06` を持つ。
+- 採用（利用者の判断。候補の報告書 §7.3 の案 1）: **製品の動作は変えず、テストの期待値を見直す。** エンジン、パラメーターの定義、正規化の処理、JUCE、fixture は変えていない。
+  - 比べ方（`tests/Plugin/PluginTests.cpp` の `restoredStateDifference`）: 状態を `ValueTree` として読み、書き直して同じバイト列に戻ることを確かめる（壊れたデータ、後ろに付いたデータを見逃さない）。JSON の中の 2 つの値だけを、それぞれ 1 か所だけにあることを確かめて fixture の文字列に戻し、その後で **JSON と状態全体のバイト列が同じ** であることを確かめる。ほかの値、構成、型、付加データは、これまでどおり厳密。
+  - `host.gainDb`: **x86_64 でだけ**、fixture との差が 1.5e-6 dB 以内（観察した差は 1.43051147e-06 dB）の JSON の数値を許す。**arm64 では文字列が同じであることを求める**（これまでと同じ厳密さ）。
+  - `preset.pluginVersion`: `presetForSave` が実行中の版を書くので（D-067）、保存し直した状態の値が **実行中の版（`FMLUME_VERSION_STRING`）と同じ** であることを求め、そのうえで fixture の値に戻して比べる。両方のアーキテクチャで同じ。版が 0.1.0 のときは、何も変えずに比べるのと同じ。
+  - 負の対照（新しいテスト「D-066: the restored-state comparison lets through only the version stamp and Master Gain's rounding」。両方のアーキテクチャで、x86_64 の許容値を使って実行）: 許容を超える Master Gain（`1e-06`、`-3e-06`、`0.001` など、数値でないもの、`nan`、`inf`、16 進）、ほかのパラメーターの変更（単独と、Master Gain の差と同時）、表示名の変更、別の版の値、Master Gain の欠落・重複、壊れた JSON、別の型、切り詰めた・壊した・後ろに付け足した状態、余分なプロパティ、空のデータを、すべて不合格にする。版の印だけ、x86_64 の丸めだけの状態は合格。arm64 の許容値（0）では丸めの差を不合格にする。
+- 確かめたこと: 修正したテストを版 0.1.0 のまま Universal でビルドし、arm64 と x86_64（Rosetta 2）の両方で `FMLUMEPluginTests` が全件合格（22 ケース）。0.1.1 での結果は `../CheebowAudioKit/docs/FMLUME_RELEASE_CANDIDATE_011_REPORT.md`。
+- 確かめていないこと: **公開した 0.1.0 のバイナリーの x86_64 の部分**が、同じ `0` を書くか（実行していない）。Master Gain のパラメーターの作り方と JUCE の版（654bdbc）は 0.1.0（`d835936`）から変わっていない（`StrictFloatParameter` は文字列の読み取りだけを差し替える）ので、同じだと考えられるが、推測。Intel Mac の実機でも確かめていない（Rosetta 2 だけ）。
+- 影響: 音量の差は 0.0000015 dB で、聴いて分かる差ではない。Intel Mac で保存した状態は `gainDb` が `0`、Apple Silicon では `-1.43051147e-06` になる。どちらも範囲内の値。
+
+## D-067 次の版は 0.1.1（2026-12-03）
+- 利用者の指示: 品質改善（D-064、D-065）を出す版を 0.1.1 とする。`CMakeLists.txt` の `project(FMLUME VERSION …)` を 0.1.1 にした。変更はこの 1 行だけ（`scripts/package.sh` も、この行から版を読む）。
+- 変えていないもの: Bundle ID（`info.cheebow.fmlume`）、VST3 のクラス ID、AU の type / subtype / manufacturer（`aumu Fmlu Chbw`）、パラメーターの ID・名前・順序・既定値、状態の形式の版（`fmlumeState` 1、`version` 1）、プリセットの `schemaVersion`、ファクトリープリセットの内容（各ファイルの `pluginVersion` は 0.1.0 のまま）、最低 macOS（12.0）、依存ライブラリー。
+- 版が変わると変わるもの: Info.plist の版、AU の `version`、VST3 の版、`FMLUME_VERSION_STRING`。**保存する状態とユーザープリセットの `pluginVersion` が `0.1.1` になる**（`PatchController::presetForSave`）。0.1.0 の読み込みは、自分より新しい版のデータを読むと「this preset was saved by a newer FMLUME (0.1.1); settings added since are ignored」と知らせ、読み込みは続ける（`PresetSerializer.cpp`。0.1.0 のソースにも同じ処理がある）。0.1.1 で足した設定はないので、無視されるものはない。
+- タグ、署名、公証、公開は、まだ行っていない。

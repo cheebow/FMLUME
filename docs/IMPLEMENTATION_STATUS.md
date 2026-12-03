@@ -1,6 +1,20 @@
 # FMLUME 実装状況
 
-最終更新: 2026-12-01 ／ 対象: Phase 0〜7 と、0.1.0 の公開後の品質改善（D-064 / D-065。コミット済み。独立レビューと最終レビュー済み、指摘 N-1〜N-4 に対応済み。DAW での確認と正式リリースは未実施）
+最終更新: 2026-12-03 ／ 対象: Phase 0〜7、0.1.0 の公開後の品質改善（D-064 / D-065）、0.1.1 のリリース候補（D-066 / D-067。**未コミット**。DAW での確認、署名・公証、正式リリースは未実施）
+
+## 0.1.1 のリリース候補（2026-12-03、D-066 / D-067）
+
+版の番号を 0.1.1 にし（`CMakeLists.txt` の 1 行）、x86_64 で不合格だった状態の復元テストの期待値を見直した（製品の動作は変えていない。D-066）。ビルドと検証は CheebowAudioKit の `build/rc011/`（Universal、製品版の識別子、自動コピー OFF を確認）。詳細は `../CheebowAudioKit/docs/FMLUME_RELEASE_CANDIDATE_011_REPORT.md`。
+
+| 項目 | 結果 |
+|---|---|
+| `FMLUMETests` | arm64、x86_64（Rosetta 2）とも 90 ケース・18,156 件、失敗 0 |
+| `FMLUMEPluginTests` | arm64、x86_64（Rosetta 2）とも 22 ケース・2,443 件、失敗 0（D-066 の負の対照を含む） |
+| `fmlume-presetgen --check`、`fmlume-uisnap --check-keys`、`build_guide.py --check` | 問題 0、問題 0（1,945 部品）、最新 |
+| pluginval（VST3、strictness 10） | arm64 と x86_64（Rosetta 2）で SUCCESS |
+| 識別子、パラメーター、最低 macOS | 0.1.0 と同じ（版の値だけが 0.1.1。AU の `version` は 257） |
+| 未実施 | DAW での確認、AU の auval / pluginval、署名・公証、インストール、Intel Mac の実機 |
+
 
 ## 0. 品質改善（2026-12-01、D-064 / D-065）
 
