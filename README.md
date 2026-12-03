@@ -15,6 +15,8 @@ macOS 用 AU（AUv2）/ VST3 / Standalone の6オペレーター FM/PM シンセ
 
 [最新のリリース](https://github.com/cheebow/FMLUME/releases/latest) からインストーラー（`.pkg`）をダウンロードして開き、画面の案内に沿って進めてください。VST3、Audio Unit、スタンドアロンアプリの中から、入れたいものを選べます。
 
+最新版は **0.1.1**（2026-12-03。不具合を直したメンテナンスアップデート。変更点は [リリースノート](https://github.com/cheebow/FMLUME/releases/tag/v0.1.1)）。0.1.0 の上からそのままインストールできます。ダウンロードしたファイルは、リリースページの SHA-256 と照らし合わせられます。
+
 - macOS 12 以降
 - Apple Silicon。Intel Mac でも動くように作っていますが、実機ではまだ試せていません
 - Apple の公証済みです
