@@ -520,3 +520,8 @@
 - テスト: K-1（別のスレッドで外したロックを、取ったスレッドがまた取れる）、鍵ファイルがシンボリックリンクのとき（0.1.1 と同じ文面）。`scripts/test_cmake_guards.sh` に配布用ビルドの 7 ケース（`FMLUME_KIT_SDK_REPOSITORY`・`FMLUME_KIT_DIR` の環境変数）。
 - 変えていないもの: 識別子、パラメーター、状態・プリセットの形式、Factory 音色、DSP、UI、文面、版（0.1.1）。プラグインのバイナリーは、SDK からでも手元の Kit からでも同じ。検証は `../CheebowAudioKit/docs/SDK_DISTRIBUTION_REPORT.md`。
 - SDK を公開するまで、この枝（`kit-safefile`）は公開リポジトリーへ push しない。GitHub Actions も SDK の公開まで取得できない。
+
+## D-070 CheebowAudioKit SDK 0.1.0 の公開と、公開用の枝（Kit D-048、2026-12-04）
+- CheebowAudioKit SDK 0.1.0 を `https://github.com/cheebow/CheebowAudioKit-SDK`（Public）に公開した。コミット `5ff4a4867e631c3529d441cfa849810c08477eea`（タグ `v0.1.0`）、元の Kit のコミット `5dd41586c0dc7aeaf61fcb65122d3a74d4604349`。D-069 の固定と同じなので、`CMakeLists.txt` は変えない。`FMLUME_KIT_SDK_REPOSITORY` の既定値（公開 URL）のまま、認証なしで構成できる。
+- **D-068・D-069 の「公開リポジトリーへ push しない」を変更する。** 6-1 の途中のコミット（`ea5e770`）は Private の Kit を直接取得するので、第三者がビルドできない。公開用の枝 `kit-sdk` には、`origin/main` の上に、6-1 と SDK への依存を 1 つにまとめたコミット（ローカルの `7c5db8f` と同じツリー）を置き、それを公開する。ローカルの枝 `kit-safefile`（`ea5e770`・`7c5db8f`）は記録として残し、push しない。
+- 版（0.1.1）、識別子、パラメーター、形式、音色、DSP、UI は変えない。リリース、署名、公証、インストールはしない。次の版をいつ出すかは、共通化のまとまった段階で判断する。
