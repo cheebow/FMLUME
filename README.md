@@ -28,6 +28,7 @@ macOS 用 AU（AUv2）/ VST3 / Standalone の6オペレーター FM/PM シンセ
 - macOS 12 以降。開発用のビルドは Apple Silicon のみ、配布用（`scripts/package.sh`）は Universal（Apple Silicon + Intel。Intel の実機では未確認）
 - Xcode + Command Line Tools、CMake 3.25 以降
 - JUCE **9.0.6**（`external/JUCE`、Git submodule でタグ固定）
+- CheebowAudioKit SDK（[`cheebow/CheebowAudioKit-SDK`](https://github.com/cheebow/CheebowAudioKit-SDK)。CMake の構成のときに、`CMakeLists.txt` で固定したコミットを自動で取得します。ネットワークが必要です）
 
 ## ビルドとテスト
 

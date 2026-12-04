@@ -1,38 +1,21 @@
 #include "Presets/SafeFile.h"
+#include <algorithm>
 #include <cerrno>
-#include <chrono>
-#include <cstdio>
-#include <fcntl.h>
 #include <filesystem>
 #include <mutex>
-#include <random>
-#include <sys/file.h>
 #include <sys/stat.h>
 #include <thread>
-#include <unistd.h>
+#include <tuple>
+#include <vector>
+#if FMLUME_FILE_FAULTS
+ #include "Presets/SafeFileFaults.h"
+#endif
 
 namespace fmlume::files
 {
 namespace
 {
-bool sameFile (const struct stat& a, const struct stat& b) noexcept { return a.st_dev == b.st_dev && a.st_ino == b.st_ino; }
-
-FileStamp stampOf (const struct stat& info) noexcept
-{
-    FileStamp s;
-    s.exists = true;
-    s.device = (uint64_t) info.st_dev;
-    s.inode = (uint64_t) info.st_ino;
-    s.size = (int64_t) info.st_size;
-   #if defined (__APPLE__) || defined (__FreeBSD__)
-    s.modifiedSeconds = (int64_t) info.st_mtimespec.tv_sec;
-    s.modifiedNanoseconds = (int64_t) info.st_mtimespec.tv_nsec;
-   #else
-    s.modifiedSeconds = (int64_t) info.st_mtim.tv_sec;
-    s.modifiedNanoseconds = (int64_t) info.st_mtim.tv_nsec;
-   #endif
-    return s;
-}
+const std::string nothingChanged = "; nothing was changed";
 
 std::string folderOf (const std::string& path)
 {
@@ -40,37 +23,182 @@ std::string folderOf (const std::string& path)
     return slash == std::string::npos ? std::string (".") : (slash == 0 ? std::string ("/") : path.substr (0, slash));
 }
 
-std::string randomHex()
+bool identity (const std::string& path, std::uint64_t& device, std::uint64_t& inode)
+{
+    struct stat info;
+    if (::stat (path.c_str(), &info) != 0) return false;
+    device = (std::uint64_t) info.st_dev;
+    inode = (std::uint64_t) info.st_ino;
+    return true;
+}
+
+// The folders whose FolderLock is held, with the thread that took it (by device and inode). Only that
+// thread may use the cooperative new-file fallback in that folder. Never touched by the audio thread.
+using Held = std::tuple<const void*, std::uint64_t, std::uint64_t, std::thread::id>; // lock, device, inode, thread
+std::mutex& heldMutex()
 {
     static std::mutex m;
-    static std::mt19937_64 rng { std::random_device {}() ^ (uint64_t) std::chrono::steady_clock::now().time_since_epoch().count() ^ ((uint64_t) ::getpid() << 32) };
-    std::lock_guard<std::mutex> lock (m);
-    char buf[24];
-    std::snprintf (buf, sizeof (buf), "%016llx", (unsigned long long) rng());
-    return buf;
+    return m;
 }
-
-// Takes an exclusive flock without waiting for ever. Returns 0, or the errno that explains why not
-// (EWOULDBLOCK: another writer held it for the whole wait).
-int lockExclusively (int handle, int waitMilliseconds)
+std::vector<Held>& heldFolders()
 {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds (waitMilliseconds > 0 ? waitMilliseconds : 0);
-    for (;;)
-    {
-        int error = fileFaults().lockError.load();
-        if (error == 0)
-        {
-            if (::flock (handle, LOCK_EX | LOCK_NB) == 0) return 0;
-            error = errno;
-        }
-        if (error == EINTR) continue;
-        if (error != EWOULDBLOCK || std::chrono::steady_clock::now() >= deadline) return error;
-        std::this_thread::sleep_for (std::chrono::milliseconds (5));
-    }
+    static std::vector<Held> v;
+    return v;
 }
 
-bool lockIsUnsupported (int error) noexcept { return error == ENOTSUP || error == EOPNOTSUPP; }
+bool folderLockedByThisThread (const std::string& target)
+{
+    std::uint64_t device = 0, inode = 0;
+    if (! identity (folderOf (target), device, inode)) return false;
+    const auto me = std::this_thread::get_id();
+    std::lock_guard<std::mutex> g (heldMutex());
+    for (const auto& [lock, d, i, thread] : heldFolders())
+        if (d == device && i == inode && thread == me) return true;
+    return false;
+}
+
+int lockWaitMilliseconds()
+{
+   #if FMLUME_FILE_FAULTS
+    return fileFaults().lockWaitMilliseconds.load();
+   #else
+    return kLockWaitMilliseconds;
+   #endif
+}
+
+void beforePublish ([[maybe_unused]] const std::string& target)
+{
+   #if FMLUME_FILE_FAULTS
+    if (fileFaults().beforePublish) fileFaults().beforePublish (target);
+   #endif
+}
+
+// The Kit's result, told in FMLUME 0.1.1's words.
+Result told (const kit::Result& r, const std::string& target, const std::string& whenChanged)
+{
+    switch (r.status)
+    {
+        case kit::Status::ok:            return { Status::ok, {} };
+        case kit::Status::targetExists:  return { Status::targetExists, "a file with this name already exists: " + target };
+        case kit::Status::targetChanged: return { Status::targetChanged, whenChanged };
+        case kit::Status::unsupported:
+            return { Status::failed, "the file could not be saved to " + target + " (this disk cannot create a file without the risk of replacing another one)" };
+        case kit::Status::lockTimeout:
+        case kit::Status::lockUnsupported:
+        case kit::Status::lockUnavailable:
+        case kit::Status::lockRecursive:
+        case kit::Status::ioError:
+            break;
+    }
+    if (r.stage == kit::Stage::createTemporary) return { Status::failed, "the file could not be created in " + folderOf (target) };
+    if (r.stage == kit::Stage::write || r.stage == kit::Stage::sync || r.stage == kit::Stage::close)
+        return { Status::failed, "the file could not be written (is the disk full?)" };
+    return { Status::failed, "the file could not be saved to " + target };
+}
+
+std::string changedBeforeReplacing (const std::string& target)
+{
+    return target.substr (target.find_last_of ('/') + 1) + " was changed or removed by something else in the meantime, so it was not replaced";
+}
 } // namespace
+
+Result writeFile (const std::string& target, const std::string& data, PublishMode mode)
+{
+    kit::SafeFileWriter writer (target, kit::WriterOptions { kTemporaryPrefix });
+    writer.write (data);
+    if (const auto done = writer.finish(); ! done.ok()) return told (done, target, {});
+    beforePublish (target);
+    if (mode == PublishMode::over) return told (writer.publishOver(), target, {});
+    const auto guarantee = folderLockedByThisThread (target) ? kit::NewFileGuarantee::cooperative : kit::NewFileGuarantee::atomic;
+    return told (writer.publishAsNew (guarantee), target, {});
+}
+
+Result replaceAgreed (const std::string& target, const std::string& data, const FileStamp& agreed)
+{
+    kit::SafeFileWriter writer (target, kit::WriterOptions { kTemporaryPrefix });
+    writer.write (data);
+    if (const auto done = writer.finish(); ! done.ok()) return told (done, target, {});
+    beforePublish (target);
+    return told (writer.publishReplacing (agreed, kLockWaitMilliseconds), target, changedBeforeReplacing (target));
+}
+
+bool sameExistingFile (const std::string& a, const std::string& b)
+{
+    struct stat sa, sb;
+    return ::stat (a.c_str(), &sa) == 0 && ::stat (b.c_str(), &sb) == 0 && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+}
+
+Result removeIfUnchanged (const std::string& path, const FileStamp& agreed)
+{
+    const auto r = kit::removeIfUnchanged (path, agreed);
+    if (r.ok()) return { Status::ok, {} };
+    if (r.status == kit::Status::targetChanged)
+        return { Status::targetChanged, path.substr (path.find_last_of ('/') + 1) + " was changed or removed by something else in the meantime, so it was not deleted" };
+    return { Status::failed, "the file could not be deleted: " + path };
+}
+
+// ====================================================================================== lock
+FolderLock::FolderLock (const std::string& folder, const std::string& what)
+{
+    std::error_code ec;
+    // (when two instances create the folder at once, one is told it failed although the folder is there)
+    if (! std::filesystem::is_directory (folder, ec))
+    {
+        std::filesystem::create_directories (folder, ec);
+        if (! std::filesystem::is_directory (folder, ec)) { reason = what + " could not be created" + nothingChanged; return; }
+    }
+    lock = std::make_unique<kit::FolderLock> (folder, kLockFileName, lockWaitMilliseconds());
+    if (lock->held())
+    {
+        held = true;
+        if (identity (folder, device, inode))
+        {
+            std::lock_guard<std::mutex> g (heldMutex());
+            heldFolders().emplace_back (this, device, inode, std::this_thread::get_id());
+        }
+       #if FMLUME_FILE_FAULTS
+        if (fileFaults().whileFolderLocked) fileFaults().whileFolderLocked();
+       #endif
+        return;
+    }
+    const auto& r = lock->outcome();
+    switch (r.status)
+    {
+        case kit::Status::lockTimeout:     reason = what + " is in use by another FMLUME" + nothingChanged + ". Please try again"; break;
+        case kit::Status::lockUnsupported: reason = what + " is on a disk without file locks, so it cannot be changed safely" + nothingChanged; break;
+        case kit::Status::lockUnavailable: reason = "the system has no file lock to spare at the moment" + nothingChanged + ". Please try again"; break;
+        case kit::Status::ok:
+        case kit::Status::targetExists:
+        case kit::Status::targetChanged:
+        case kit::Status::lockRecursive:
+        case kit::Status::unsupported:
+        case kit::Status::ioError:
+            // The Kit tells by the stage what failed (Kit K-2). As in 0.1.1: a lock file that cannot be
+            // opened, or a folder that is gone again by then, "cannot be written to"; anything else
+            // "could not be locked (error N)".
+            if (r.status == kit::Status::ioError && (r.stage == kit::Stage::lockFile || r.stage == kit::Stage::lockFolder))
+                reason = what + " cannot be written to" + nothingChanged;
+            else
+                reason = what + " could not be locked (error " + std::to_string (r.systemError) + ")" + nothingChanged;
+            break;
+    }
+    lock.reset();
+}
+
+FolderLock::~FolderLock()
+{
+    {
+        std::lock_guard<std::mutex> g (heldMutex());
+        auto& v = heldFolders();
+        v.erase (std::remove_if (v.begin(), v.end(), [this] (const Held& h) { return std::get<0> (h) == this; }), v.end());
+    }
+    // the Kit's lock releases the flock; ".lock" stays
+}
+
+// ====================================================================================== test hooks
+#if FMLUME_FILE_FAULTS
+// Found by the check that the plug-in binaries have no test hooks (tests/no_file_faults.sh).
+extern "C" __attribute__ ((used)) const char fmlumeFileFaultsMarker[] = "fmlume-file-faults-built-in";
 
 FileFaults& fileFaults()
 {
@@ -80,209 +208,10 @@ FileFaults& fileFaults()
 
 void FileFaults::reset()
 {
-    failWriteAfterBytes = -1;
-    failSync = false;
-    failClose = false;
-    failRename = false;
-    temporaryNameCollisions = 0;
-    lockError = 0;
-    lockWaitMilliseconds = 3000;
-    noExclusiveRename = false;
-    noHardLinks = false;
-    beforeFinalRename = nullptr;
+    kit.reset();
+    lockWaitMilliseconds = kLockWaitMilliseconds;
     whileFolderLocked = nullptr;
     beforePublish = nullptr;
 }
-
-FileStamp FileStamp::of (const std::string& path)
-{
-    struct stat info;
-    if (::lstat (path.c_str(), &info) != 0) return {};
-    return stampOf (info);
-}
-
-// ====================================================================================== writer
-SafeFileWriter::SafeFileWriter (const std::string& targetToUse) : target (targetToUse)
-{
-    const std::string folder = folderOf (target);
-    auto& faults = fileFaults();
-    // O_EXCL: a name in use (another writer's, anything) is not opened, truncated or removed.
-    for (int attempt = 0; attempt < 16 && handle < 0; ++attempt)
-    {
-        temporary = folder + "/" + (attempt < faults.temporaryNameCollisions.load() ? std::string (".fmlume-collision.tmp")
-                                                                                     : ".fmlume-" + randomHex() + ".tmp");
-        handle = ::open (temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
-        if (handle < 0 && errno != EEXIST) break;
-    }
-    if (handle < 0) temporary.clear();
-}
-
-SafeFileWriter::~SafeFileWriter()
-{
-    if (handle >= 0) ::close (handle);
-    // Only this writer's own file is removed. After publishing it has another name.
-    if (! temporary.empty() && ! published) ::unlink (temporary.c_str());
-}
-
-bool SafeFileWriter::write (const void* data, size_t numBytes)
-{
-    if (handle < 0 || failed) { failed = true; return false; }
-    const char* bytes = static_cast<const char*> (data);
-    size_t done = 0;
-    while (done < numBytes)
-    {
-        size_t chunk = numBytes - done;
-        if (const auto limit = fileFaults().failWriteAfterBytes.load(); limit >= 0)
-        {
-            if (bytesWritten >= limit) { failed = true; return false; }
-            chunk = (size_t) std::min<int64_t> ((int64_t) chunk, limit - bytesWritten);
-        }
-        const auto written = ::write (handle, bytes + done, chunk);
-        if (written < 0 && errno == EINTR) continue;
-        if (written <= 0) { failed = true; return false; }
-        done += (size_t) written;
-        bytesWritten += (int64_t) written;
-    }
-    return true;
-}
-
-Result SafeFileWriter::finish()
-{
-    if (finished) return failed ? Result { Status::failed, "the file could not be written" } : Result { Status::ok, {} };
-    if (handle < 0) return { Status::failed, "the file could not be created in " + folderOf (target) };
-    // fsync is called for the errors it reports (a full disk may only show here), not as a promise
-    // against power loss.
-    if (! failed && (fileFaults().failSync.load() || ::fsync (handle) != 0)) failed = true;
-    const int closed = ::close (handle);
-    handle = -1;
-    finished = true;
-    if (closed != 0 || fileFaults().failClose.load()) failed = true;
-    return failed ? Result { Status::failed, "the file could not be written (is the disk full?)" } : Result { Status::ok, {} };
-}
-
-Result moveFileAsNew (const std::string& from, const std::string& to)
-{
-    auto& faults = fileFaults();
-    const auto exists = [&to] { return Result { Status::targetExists, "a file with this name already exists: " + to }; };
-    const auto cannot = [&to] { return Result { Status::failed, "the file could not be saved to " + to }; };
-    if (faults.failRename.load()) return cannot();
-
-    // 1. A rename that refuses to replace: one operation, nothing is overwritten.
-   #if defined (__APPLE__)
-    if (! faults.noExclusiveRename.load())
-    {
-        if (::renamex_np (from.c_str(), to.c_str(), RENAME_EXCL) == 0) return { Status::ok, {} };
-        if (errno == EEXIST) return exists();
-        if (errno != ENOTSUP && errno != EINVAL) return cannot();
-    }
-   #endif
-
-    // 2. A second name for the file. This fails as well when the name is taken.
-    if (! faults.noHardLinks.load())
-    {
-        if (::link (from.c_str(), to.c_str()) == 0)
-        {
-            if (::unlink (from.c_str()) == 0) return { Status::ok, {} };
-            // The file has both names now. Take the new one back so that the report (nothing moved) is true.
-            if (::unlink (to.c_str()) == 0) return cannot();
-            return { Status::ok, {} }; // neither name can be removed: the file is at the new name, which is the fact to report
-        }
-        if (errno == EEXIST) return exists();
-        if (errno != ENOTSUP && errno != EOPNOTSUPP && errno != EPERM) return cannot();
-    }
-
-    // 3. Neither (exFAT, some network shares): reserve the name with an empty file of our own
-    //    (fails when the name is taken) and move the file onto it.
-    const int placeholder = ::open (to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
-    if (placeholder < 0) return errno == EEXIST ? exists() : cannot();
-    const auto stillOurs = [placeholder, &to] {
-        struct stat ours, named;
-        return ::fstat (placeholder, &ours) == 0 && ::lstat (to.c_str(), &named) == 0 && sameFile (ours, named) && named.st_size == 0 && ours.st_size == 0;
-    };
-    const int lockError = ::flock (placeholder, LOCK_EX | LOCK_NB) == 0 ? 0 : errno;
-    bool moved = false;
-    if (lockError == 0 || lockIsUnsupported (lockError))
-    {
-        if (faults.beforeFinalRename) faults.beforeFinalRename();
-        // Checked as late as possible. If something else has the name now it is not ours to replace.
-        if (stillOurs()) moved = ::rename (from.c_str(), to.c_str()) == 0;
-    }
-    if (! moved && stillOurs()) ::unlink (to.c_str()); // give the reserved name back, only if it is still our empty file
-    ::close (placeholder);
-    return moved ? Result { Status::ok, {} } : cannot();
-}
-
-Result SafeFileWriter::publishAsNew()
-{
-    if (! finished || failed || published) return { Status::failed, "the file could not be written" };
-    auto result = moveFileAsNew (temporary, target);
-    published = result.ok();
-    return result;
-}
-
-Result SafeFileWriter::publishOver()
-{
-    if (! finished || failed || published) return { Status::failed, "the file could not be written" };
-    // rename(2) either puts the new file in place or leaves the old one, in one operation.
-    if (fileFaults().failRename.load() || ::rename (temporary.c_str(), target.c_str()) != 0)
-        return { Status::failed, "the file could not be saved to " + target };
-    published = true;
-    return { Status::ok, {} };
-}
-
-Result writeFile (const std::string& target, const std::string& data, PublishMode mode)
-{
-    SafeFileWriter writer (target);
-    writer.write (data.data(), data.size());
-    if (const auto done = writer.finish(); ! done.ok()) return done;
-    if (fileFaults().beforePublish) fileFaults().beforePublish (target);
-    return mode == PublishMode::asNew ? writer.publishAsNew() : writer.publishOver();
-}
-
-bool sameExistingFile (const std::string& a, const std::string& b)
-{
-    struct stat sa, sb;
-    return ::stat (a.c_str(), &sa) == 0 && ::stat (b.c_str(), &sb) == 0 && sameFile (sa, sb);
-}
-
-Result removeIfUnchanged (const std::string& path, const FileStamp& agreed)
-{
-    const auto changed = [&path] {
-        return Result { Status::targetChanged, path.substr (path.find_last_of ('/') + 1) + " was changed or removed by something else in the meantime, so it was not deleted" };
-    };
-    if (! agreed.exists || FileStamp::of (path) != agreed) return changed();
-    if (::unlink (path.c_str()) != 0) return { Status::failed, "the file could not be deleted: " + path };
-    return { Status::ok, {} };
-}
-
-// ====================================================================================== lock
-FolderLock::FolderLock (const std::string& folder, const std::string& what)
-{
-    const std::string nothingChanged = "; nothing was changed";
-    std::error_code ec;
-    // (when two instances create the folder at once, one is told it failed although the folder is there)
-    if (! std::filesystem::is_directory (folder, ec))
-    {
-        std::filesystem::create_directories (folder, ec);
-        if (! std::filesystem::is_directory (folder, ec)) { reason = what + " could not be created" + nothingChanged; return; }
-    }
-    handle = ::open ((folder + "/.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644);
-    if (handle < 0) { reason = what + " cannot be written to" + nothingChanged; return; }
-    const int error = lockExclusively (handle, fileFaults().lockWaitMilliseconds.load());
-    if (error == 0)
-    {
-        held = true;
-        if (fileFaults().whileFolderLocked) fileFaults().whileFolderLocked();
-        return;
-    }
-    if (error == EWOULDBLOCK) reason = what + " is in use by another FMLUME" + nothingChanged + ". Please try again";
-    else if (lockIsUnsupported (error)) reason = what + " is on a disk without file locks, so it cannot be changed safely" + nothingChanged;
-    else if (error == ENOLCK) reason = "the system has no file lock to spare at the moment" + nothingChanged + ". Please try again";
-    else reason = what + " could not be locked (error " + std::to_string (error) + ")" + nothingChanged;
-}
-
-FolderLock::~FolderLock()
-{
-    if (handle >= 0) ::close (handle); // releases the lock; the file stays
-}
+#endif
 } // namespace fmlume::files

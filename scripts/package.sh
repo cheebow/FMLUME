@@ -35,6 +35,7 @@ rm -rf "$ARTEFACTS"        # no leftovers from another name or version
 cmake -S "$ROOT" -B "$BUILD" -G "Unix Makefiles" \
       -DCMAKE_BUILD_TYPE=Release \
       "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" \
+      -DFMLUME_DISTRIBUTION_BUILD=ON \
       -DFMLUME_DEV_BUILD=OFF \
       -DFMLUME_COPY_PLUGIN=OFF \
       -DFMLUME_BUILD_TESTS=OFF > "$BUILD/configure.log" 2>&1 || { tail -30 "$BUILD/configure.log"; exit 1; }

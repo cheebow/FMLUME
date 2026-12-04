@@ -5,6 +5,7 @@
 #include "Plugin/PluginEditor.h"
 #include "Core/Templates.h"
 #include "Presets/PresetSerializer.h"
+#include "Presets/SafeFileFaults.h"
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>

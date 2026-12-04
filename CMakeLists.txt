@@ -56,6 +56,141 @@ if(FMLUME_BUILD_PLUGIN AND FMLUME_COPY_PLUGIN AND NOT FMLUME_DEV_BUILD)
                         "the release identity is installed only by the installer. Add -DFMLUME_COPY_PLUGIN=OFF.")
 endif()
 
+# ---------------------------------------------------------------- CheebowAudioKit SDK (Core only)
+# Safe file writing and the folder lock come from CheebowAudioKit's Core (no JUCE; JUCE is still taken
+# from external/JUCE below). CheebowAudioKit is developed in a private repository; what products build
+# from is published as the CheebowAudioKit SDK, generated from it (one SDK commit = one export of one Kit
+# commit, recorded in the SDK's SDK-MANIFEST.json). FMLUME pins a full commit of the SDK.
+#   FMLUME_KIT_SDK_COMMIT    the SDK commit (a commit of the SDK repository)
+#   FMLUME_KIT_SOURCE_COMMIT the CheebowAudioKit commit it was exported from (a different repository and SHA)
+# The repository URL can be changed (e.g. a local copy of the SDK repository before it is published): the
+# pinned commit SHA alone decides the content.
+#
+# Development: -DFETCHCONTENT_SOURCE_DIR_CHEEBOWAUDIOKIT=<local CheebowAudioKit> uses a local checkout of the
+# development repository, so that the Kit and FMLUME can be changed together without exporting an SDK. The
+# configuration says whether it still corresponds to FMLUME_KIT_SOURCE_COMMIT (a warning if not).
+# Distribution (-DFMLUME_DISTRIBUTION_BUILD=ON, scripts/package.sh): no local override (also not one left in
+# the cache), no disconnected FetchContent, the release identity and no auto-copy; after fetching, the
+# source must be the pinned SDK commit with nothing changed, added or missing (SDK-MANIFEST.json).
+set(FMLUME_KIT_SDK_VERSION "0.1.0")
+set(FMLUME_KIT_SDK_COMMIT "5ff4a4867e631c3529d441cfa849810c08477eea")
+set(FMLUME_KIT_SOURCE_COMMIT "5dd41586c0dc7aeaf61fcb65122d3a74d4604349")
+set(FMLUME_KIT_SDK_REPOSITORY "https://github.com/cheebow/CheebowAudioKit-SDK.git" CACHE STRING
+    "Git URL of the CheebowAudioKit SDK (the pinned commit decides the content)")
+option(FMLUME_DISTRIBUTION_BUILD "Distribution build (scripts/package.sh): release identity, no auto-copy, the pinned SDK only" OFF)
+
+set(_fmlume_kit_override "")
+if(DEFINED FETCHCONTENT_SOURCE_DIR_CHEEBOWAUDIOKIT AND NOT "${FETCHCONTENT_SOURCE_DIR_CHEEBOWAUDIOKIT}" STREQUAL "")
+    set(_fmlume_kit_override "${FETCHCONTENT_SOURCE_DIR_CHEEBOWAUDIOKIT}")
+endif()
+if(FMLUME_DISTRIBUTION_BUILD)
+    if(FMLUME_DEV_BUILD)
+        message(FATAL_ERROR "FMLUME_DISTRIBUTION_BUILD=ON needs FMLUME_DEV_BUILD=OFF (the release identity)")
+    endif()
+    if(NOT FMLUME_COPY_PLUGIN STREQUAL "OFF")
+        message(FATAL_ERROR "FMLUME_DISTRIBUTION_BUILD=ON needs FMLUME_COPY_PLUGIN=OFF")
+    endif()
+    if(NOT _fmlume_kit_override STREQUAL "")
+        message(FATAL_ERROR "A distribution build does not accept the local CheebowAudioKit FETCHCONTENT_SOURCE_DIR_CHEEBOWAUDIOKIT="
+                            "\"${_fmlume_kit_override}\" (possibly left in the CMake cache): it builds from the pinned SDK only. "
+                            "Use a new build folder without it.")
+    endif()
+    foreach(_fmlume_disconnected FETCHCONTENT_FULLY_DISCONNECTED FETCHCONTENT_UPDATES_DISCONNECTED FETCHCONTENT_UPDATES_DISCONNECTED_CHEEBOWAUDIOKIT)
+        if(${_fmlume_disconnected})
+            message(FATAL_ERROR "A distribution build does not accept ${_fmlume_disconnected}=ON: the SDK must be fetched at the pinned commit")
+        endif()
+    endforeach()
+endif()
+
+set(CHEEBOW_KIT_WITH_JUCE OFF CACHE BOOL "FMLUME uses only the Kit's Core" FORCE)
+include(FetchContent)
+FetchContent_Declare(CheebowAudioKit GIT_REPOSITORY "${FMLUME_KIT_SDK_REPOSITORY}" GIT_TAG "${FMLUME_KIT_SDK_COMMIT}" EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(CheebowAudioKit)
+find_package(Git REQUIRED)
+
+# Is <dir> exactly the SDK export its SDK-MANIFEST.json describes, made from FMLUME_KIT_SOURCE_COMMIT?
+function(fmlume_check_sdk dir out_problem)
+    set(_problem "")
+    file(READ "${dir}/SDK-MANIFEST.json" _manifest)
+    string(JSON _name GET "${_manifest}" name)
+    string(JSON _version GET "${_manifest}" version)
+    string(JSON _source GET "${_manifest}" source commit)
+    if(NOT _name STREQUAL "CheebowAudioKit-SDK" OR NOT _version STREQUAL FMLUME_KIT_SDK_VERSION OR NOT _source STREQUAL FMLUME_KIT_SOURCE_COMMIT)
+        set(_problem "it is ${_name} ${_version} from ${_source}, not CheebowAudioKit-SDK ${FMLUME_KIT_SDK_VERSION} from ${FMLUME_KIT_SOURCE_COMMIT}")
+    endif()
+    set(_listed "SDK-MANIFEST.json")
+    string(JSON _count LENGTH "${_manifest}" files)
+    math(EXPR _last "${_count} - 1")
+    foreach(_i RANGE ${_last})
+        string(JSON _path GET "${_manifest}" files ${_i} path)
+        string(JSON _sha GET "${_manifest}" files ${_i} sha256)
+        list(APPEND _listed "${_path}")
+        if(NOT EXISTS "${dir}/${_path}")
+            string(APPEND _problem " ${_path} is missing;")
+        else()
+            file(SHA256 "${dir}/${_path}" _actual)
+            if(NOT _actual STREQUAL _sha)
+                string(APPEND _problem " ${_path} differs from SDK-MANIFEST.json;")
+            endif()
+        endif()
+    endforeach()
+    file(GLOB_RECURSE _present LIST_DIRECTORIES false RELATIVE "${dir}" "${dir}/*")
+    list(FILTER _present EXCLUDE REGEX "^\\.git/")
+    list(REMOVE_ITEM _present ".git")
+    list(REMOVE_ITEM _present ${_listed})
+    if(_present)
+        string(APPEND _problem " files that are not part of the SDK: ${_present};")
+    endif()
+    set(${out_problem} "${_problem}" PARENT_SCOPE)
+endfunction()
+
+set(_fmlume_kit_dir "${cheebowaudiokit_SOURCE_DIR}")
+execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${_fmlume_kit_dir}" rev-parse HEAD
+                OUTPUT_VARIABLE _fmlume_kit_head OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${_fmlume_kit_dir}" status --porcelain --untracked-files=all
+                OUTPUT_VARIABLE _fmlume_kit_status OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(EXISTS "${_fmlume_kit_dir}/SDK-MANIFEST.json")
+    fmlume_check_sdk("${_fmlume_kit_dir}" _fmlume_sdk_problem)
+    if(NOT _fmlume_kit_head STREQUAL FMLUME_KIT_SDK_COMMIT)
+        string(APPEND _fmlume_sdk_problem " the commit is ${_fmlume_kit_head}, not the pinned ${FMLUME_KIT_SDK_COMMIT};")
+    endif()
+    if(NOT _fmlume_kit_status STREQUAL "")
+        string(APPEND _fmlume_sdk_problem " it has uncommitted changes;")
+    endif()
+    if(_fmlume_sdk_problem STREQUAL "")
+        set(FMLUME_KIT_SOURCE_KIND "sdk")
+        message(STATUS "CheebowAudioKit: the pinned SDK ${FMLUME_KIT_SDK_VERSION} (${FMLUME_KIT_SDK_COMMIT}, from CheebowAudioKit ${FMLUME_KIT_SOURCE_COMMIT}), verified")
+    elseif(FMLUME_DISTRIBUTION_BUILD)
+        message(FATAL_ERROR "The CheebowAudioKit SDK in ${_fmlume_kit_dir} is not the pinned one:${_fmlume_sdk_problem}")
+    else()
+        set(FMLUME_KIT_SOURCE_KIND "other-sdk")
+        message(WARNING "CheebowAudioKit: ${_fmlume_kit_dir} is not the pinned SDK:${_fmlume_sdk_problem} (development only)")
+    endif()
+elseif(FMLUME_DISTRIBUTION_BUILD)
+    message(FATAL_ERROR "A distribution build needs the CheebowAudioKit SDK, but ${_fmlume_kit_dir} is not an SDK (no SDK-MANIFEST.json)")
+else()
+    # The development repository (local override): does it still have the pinned SDK's source?
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${_fmlume_kit_dir}" diff --quiet "${FMLUME_KIT_SOURCE_COMMIT}" --
+                            core testing/core cmake CMakeLists.txt sdk/template sdk/sdk.json
+                    RESULT_VARIABLE _fmlume_kit_differs ERROR_QUIET)
+    if(_fmlume_kit_differs EQUAL 0)
+        set(FMLUME_KIT_SOURCE_KIND "local-kit-matching")
+        message(STATUS "CheebowAudioKit: local development checkout ${_fmlume_kit_dir}; its core/, testing/core/, cmake/, sdk/template/, "
+                       "sdk/sdk.json and CMakeLists.txt are those of ${FMLUME_KIT_SOURCE_COMMIT}, the source of the pinned SDK ${FMLUME_KIT_SDK_VERSION}")
+    else()
+        set(FMLUME_KIT_SOURCE_KIND "local-kit-different")
+        message(WARNING "CheebowAudioKit: the local development checkout ${_fmlume_kit_dir} differs from ${FMLUME_KIT_SOURCE_COMMIT}, the "
+                        "source of the pinned SDK ${FMLUME_KIT_SDK_VERSION} (or does not have that commit). Fine while the Kit and FMLUME "
+                        "are changed together; distribution builds use the pinned SDK only. "
+                        "Compare: CheebowAudioKit/scripts/cheebow_sdk.py compare-local --sdk <SDK checkout>")
+    endif()
+endif()
+# Which CheebowAudioKit this build folder uses (read by people and scripts; not built into the binaries)
+file(WRITE "${CMAKE_BINARY_DIR}/fmlume-kit-source.txt"
+     "kind=${FMLUME_KIT_SOURCE_KIND}\npath=${_fmlume_kit_dir}\nhead=${_fmlume_kit_head}\n"
+     "pinnedSdkVersion=${FMLUME_KIT_SDK_VERSION}\npinnedSdkCommit=${FMLUME_KIT_SDK_COMMIT}\nsourceCommit=${FMLUME_KIT_SOURCE_COMMIT}\n"
+     "distribution=${FMLUME_DISTRIBUTION_BUILD}\n")
+
 # ---------------------------------------------------------------- FMLUMECore
 # Host-independent DSP / model / preset library. No JUCE dependency.
 file(GLOB_RECURSE FMLUME_CORE_SOURCES CONFIGURE_DEPENDS
@@ -69,6 +204,21 @@ target_compile_definitions(FMLUMECore PUBLIC FMLUME_VERSION_STRING="${PROJECT_VE
 target_compile_options(FMLUMECore PRIVATE -Wall -Wextra -Wno-unused-parameter)
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_options(FMLUMECore PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
+endif()
+target_link_libraries(FMLUMECore PUBLIC CheebowAudioKit::core)
+
+# The same library with the file-writing test hooks (Presets/SafeFileFaults.h, and the Kit's SafeFile
+# compiled with CHEEBOW_AUDIO_FILE_FAULTS=1). Only the test programs link it; the plug-in, fmlume-qa and
+# the tools link FMLUMECore, which has no hooks (CTest fmlume_no_file_faults).
+if(FMLUME_BUILD_TESTS)
+    add_library(FMLUMECoreFaults STATIC EXCLUDE_FROM_ALL ${FMLUME_CORE_SOURCES} ${CHEEBOW_CORE_SAFEFILE_SOURCES})
+    target_include_directories(FMLUMECoreFaults PUBLIC Source
+        "${cheebowaudiokit_SOURCE_DIR}/core/include" "${cheebowaudiokit_SOURCE_DIR}/testing/core/include")
+    target_compile_definitions(FMLUMECoreFaults PUBLIC FMLUME_VERSION_STRING="${PROJECT_VERSION}" FMLUME_FILE_FAULTS=1 CHEEBOW_AUDIO_FILE_FAULTS=1)
+    target_compile_options(FMLUMECoreFaults PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+        target_compile_options(FMLUMECoreFaults PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
+    endif()
 endif()
 
 if(FMLUME_BUILD_TESTS)
@@ -155,10 +305,16 @@ if(FMLUME_BUILD_PLUGIN)
         foreach(tool fmlume-qa FMLUMEPluginTests)
             target_compile_definitions(${tool} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=0
                 FMLUME_HAS_FACTORY_DATA=1 FMLUME_DEV_BUILD=1 FMLUME_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-            target_link_libraries(${tool} PRIVATE FMLUMECore FMLUMEFactoryData juce::juce_audio_utils
-                PUBLIC juce::juce_recommended_config_flags)
         endforeach()
+        target_link_libraries(fmlume-qa PRIVATE FMLUMECore FMLUMEFactoryData juce::juce_audio_utils
+            PUBLIC juce::juce_recommended_config_flags)
+        target_link_libraries(FMLUMEPluginTests PRIVATE FMLUMECoreFaults FMLUMEFactoryData juce::juce_audio_utils
+            PUBLIC juce::juce_recommended_config_flags)
         add_test(NAME fmlume_plugin COMMAND FMLUMEPluginTests)
+        # The plug-in and fmlume-qa have no file-writing test hooks (Presets/SafeFileFaults.h); the test program does.
+        add_test(NAME fmlume_no_file_faults COMMAND "${CMAKE_SOURCE_DIR}/tests/no_file_faults.sh"
+            $<TARGET_FILE:FMLUMEPluginTests> $<TARGET_FILE:FMLUME_VST3> $<TARGET_FILE:FMLUME_AU> $<TARGET_FILE:FMLUME_Standalone>
+            $<TARGET_FILE:fmlume-qa>)
     endif()
 endif()
 

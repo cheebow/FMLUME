@@ -6,6 +6,7 @@
 #include "Presets/PresetManager.h"
 #include "Presets/PresetSerializer.h"
 #include "Presets/SafeFile.h"
+#include "Presets/SafeFileFaults.h"
 #include <cerrno>
 #include <cstdlib>
 #include <filesystem>
@@ -13,6 +14,8 @@
 #include <map>
 #include <sstream>
 #include <thread>
+#include <condition_variable>
+#include <mutex>
 
 using namespace fmlume;
 namespace fs = std::filesystem;
@@ -69,6 +72,40 @@ Preset sound (Category c, const char* description)
     p.meta.description = description;
     return p;
 }
+// Holds the folder lock on a thread of its own until it is destroyed (another instance's save in progress).
+struct LockHolder
+{
+    explicit LockHolder (const std::string& folder)
+        : thread ([this, folder] {
+              files::FolderLock lock (folder, "x");
+              {
+                  std::lock_guard<std::mutex> g (m);
+                  held = lock.held;
+                  ready = true;
+              }
+              cv.notify_all();
+              std::unique_lock<std::mutex> g (m);
+              cv.wait (g, [this] { return done; });
+          })
+    {
+        std::unique_lock<std::mutex> g (m);
+        cv.wait (g, [this] { return ready; });
+    }
+    ~LockHolder()
+    {
+        {
+            std::lock_guard<std::mutex> g (m);
+            done = true;
+        }
+        cv.notify_all();
+        thread.join();
+    }
+    std::mutex m;
+    std::condition_variable cv;
+    bool ready = false, done = false, held = false;
+    std::thread thread;
+};
+
 std::string descriptionIn (const std::string& path)
 {
     Preset p;
@@ -111,18 +148,19 @@ FM_TEST ("files", "SafeFile: a new file never replaces anything; a failed write 
     faults.reset();
 
     // A file that already has the temporary name (another writer's, or anything else) is neither
-    // opened nor removed: another name is used.
-    spit (t.file (".fmlume-collision.tmp"), "someone else's");
+    // opened nor removed: another name is used. (The name tried first is the Kit's test name.)
+    const std::string collision = t.file (files::FileFaults::collisionName);
+    spit (collision, "someone else's");
     faults.temporaryNameCollisions = 3;
     CHECK (files::writeFile (target, "four", files::PublishMode::over).ok());
     CHECK (slurp (target) == "four");
-    CHECK (slurp (t.file (".fmlume-collision.tmp")) == "someone else's");
+    CHECK (slurp (collision) == "someone else's");
     faults.reset();
 
     // A symbolic link planted under the temporary name is not written through.
-    fs::remove (t.file (".fmlume-collision.tmp"));
+    fs::remove (collision);
     spit (t.file ("victim.txt"), "victim");
-    fs::create_symlink (t.file ("victim.txt"), t.file (".fmlume-collision.tmp"));
+    fs::create_symlink (t.file ("victim.txt"), collision);
     faults.temporaryNameCollisions = 2;
     CHECK (files::writeFile (target, "five", files::PublishMode::over).ok());
     CHECK (slurp (t.file ("victim.txt")) == "victim");
@@ -138,17 +176,30 @@ FM_TEST ("files", "SafeFile: the fallbacks for disks without exclusive rename or
         faults.reset();
         faults.noExclusiveRename = level >= 1;
         faults.noHardLinks = level >= 2;
+        // The last fallback (reserving the name) is only used while the folder lock is held.
+        std::unique_ptr<files::FolderLock> lock;
+        if (level == 2) lock = std::make_unique<files::FolderLock> (t.path, "The folder");
         const std::string target = t.file ("f" + std::to_string (level) + ".txt");
         CHECK (files::writeFile (target, "first", files::PublishMode::asNew).ok());
         CHECK (files::writeFile (target, "second", files::PublishMode::asNew).status == files::Status::targetExists);
         CHECK (slurp (target) == "first");
         CHECK (temporaries (t.path) == 0);
     }
-    // Last fallback: the reserved name is checked again immediately before the move. Something that
-    // took the name in between is not replaced.
+    // Without the lock, a disk that has neither is refused (nothing is created, nothing is left).
     faults.reset();
     faults.noExclusiveRename = true;
     faults.noHardLinks = true;
+    {
+        const auto refused = files::writeFile (t.file ("unlocked.txt"), "x", files::PublishMode::asNew);
+        CHECK (refused.status == files::Status::failed);
+        CHECK (refused.message.find ("cannot create a file without the risk of replacing another one") != std::string::npos);
+        CHECK (! fs::exists (t.file ("unlocked.txt")));
+        CHECK (temporaries (t.path) == 0);
+    }
+    // Last fallback: the reserved name is checked again immediately before the move. Something that
+    // took the name in between is not replaced.
+    files::FolderLock lock (t.path, "The folder");
+    CHECK (lock.held);
     const std::string raced = t.file ("raced.txt");
     faults.beforeFinalRename = [&raced] {
         fs::remove (raced);
@@ -168,18 +219,30 @@ FM_TEST ("files", "FolderLock excludes a second holder, also inside one process,
         files::FolderLock first (t.path, "The folder");
         CHECK (first.held);
         faults.lockWaitMilliseconds = 60;
-        files::FolderLock second (t.path, "The folder");
-        CHECK (! second.held);
-        CHECK (second.reason.find ("in use by another FMLUME") != std::string::npos);
+        bool secondHeld = true;
+        std::string secondReason;
+        std::thread other ([&] { files::FolderLock second (t.path, "The folder"); secondHeld = second.held; secondReason = second.reason; });
+        other.join();
+        CHECK (! secondHeld);
+        CHECK (secondReason.find ("in use by another FMLUME") != std::string::npos);
+        // the same thread asking again fails at once instead of waiting for itself
+        faults.lockWaitMilliseconds = 3000;
+        const auto start = std::chrono::steady_clock::now();
+        files::FolderLock again (t.path, "The folder");
+        CHECK (! again.held);
+        CHECK (again.reason.find ("nothing was changed") != std::string::npos);
+        CHECK (std::chrono::steady_clock::now() - start < std::chrono::milliseconds (500));
     }
     faults.reset();
     {
         files::FolderLock again (t.path, "The folder"); // released with the first holder
         CHECK (again.held);
     }
-    // a waiting writer gets the lock when the holder lets go
+    // a waiting writer gets the lock when the holder (another thread) lets go. A lock is released on the
+    // thread that took it (the Kit's FolderLock keeps per-thread bookkeeping).
     {
-        auto holder = std::make_unique<files::FolderLock> (t.path, "The folder");
+        auto holder = std::make_unique<LockHolder> (t.path);
+        CHECK (holder->held);
         std::thread release ([&holder] { std::this_thread::sleep_for (std::chrono::milliseconds (80)); holder.reset(); });
         files::FolderLock waiter (t.path, "The folder");
         CHECK (waiter.held);
@@ -358,8 +421,8 @@ FM_TEST ("presetguard", "When the folder lock cannot be taken nothing is changed
     for (int kind = 0; kind < 2; ++kind)
     {
         // kind 0: another holder keeps the lock for the whole wait; kind 1: the disk has no locks
-        std::unique_ptr<files::FolderLock> other;
-        if (kind == 0) { other = std::make_unique<files::FolderLock> (t.path, "x"); faults.lockWaitMilliseconds = 40; }
+        std::unique_ptr<LockHolder> other;
+        if (kind == 0) { other = std::make_unique<LockHolder> (t.path); CHECK (other->held); faults.lockWaitMilliseconds = 40; }
         else faults.lockError = ENOTSUP;
         Preset out;
         err.clear();

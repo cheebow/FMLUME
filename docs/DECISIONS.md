@@ -496,3 +496,27 @@
 - 変えていないもの: Bundle ID（`info.cheebow.fmlume`）、VST3 のクラス ID、AU の type / subtype / manufacturer（`aumu Fmlu Chbw`）、パラメーターの ID・名前・順序・既定値、状態の形式の版（`fmlumeState` 1、`version` 1）、プリセットの `schemaVersion`、ファクトリープリセットの内容（各ファイルの `pluginVersion` は 0.1.0 のまま）、最低 macOS（12.0）、依存ライブラリー。
 - 版が変わると変わるもの: Info.plist の版、AU の `version`、VST3 の版、`FMLUME_VERSION_STRING`。**保存する状態とユーザープリセットの `pluginVersion` が `0.1.1` になる**（`PatchController::presetForSave`）。0.1.0 の読み込みは、自分より新しい版のデータを読むと「this preset was saved by a newer FMLUME (0.1.1); settings added since are ignored」と知らせ、読み込みは続ける（`PresetSerializer.cpp`。0.1.0 のソースにも同じ処理がある）。0.1.1 で足した設定はないので、無視されるものはない。
 - タグ、署名、公証、公開は、まだ行っていない。
+
+## D-068 ファイルの書き込みを CheebowAudioKit の Core に載せ替える（Kit 6-1、2026-12-04）
+- 利用者の指示（CheebowAudioKit D-046）: Kit の最初の製品導入として、`Source/Presets/SafeFile.*` の共通部分を CheebowAudioKit の Core（`cheebow/audio/SafeFile.h`、`FolderLock.h`）に置き換える。Kit は完全なコミット SHA（`CMakeLists.txt` の `FMLUME_KIT_COMMIT`）で固定し、Core だけを使う。JUCE の取得方法（`external/JUCE`）は変えない。
+- Kit は Private のリポジトリー（Kit の U-10 は未決定）。このため、この変更は **ローカルの枝 `kit-safefile` だけ**に置き、公開リポジトリーへは push しない（第三者がビルドできなくなる）。開発では `-DFETCHCONTENT_SOURCE_DIR_CHEEBOWAUDIOKIT=<手元の Kit>` を使う。手元の Kit の、FMLUME が使う部分（`core/`、`testing/core/`、`cmake/`、`CMakeLists.txt`）が固定したコミットと違えば、構成を止める。
+- FMLUME に残したもの（`Source/Presets/SafeFile.{h,cpp}` は、Kit の上の薄い層になった）: 文面（0.1.1 と同じ。テストで一字一句比べる）、鍵ファイル `.lock` と待ち時間 3 秒（0.1.0 / 0.1.1 と互いに排他になる。別プロセスでテスト）、一時ファイルの接頭辞 `.fmlume-`、ロックの前にユーザープリセットのフォルダーを作ること、`sameExistingFile`。サイズの上限、設定ファイル、お気に入りの扱いは `PresetManager` のまま変えていない。
+- 動作の違い（意図したもの）:
+  1. 確認済みの置き換え（上書きの確認で利用者が同意したユーザープリセット）は、フォルダーのロックの中の照合に加えて、名前を与える直前にもう一度、確認したときの `FileStamp` と照合する（Kit の `publishReplacing`）。ロックを取らないプログラムが、その間に書き換えたファイルを置き換えない。照合から名前を与えるまでの間の割り込みは、防げない。
+  2. 新しいファイルを、名前の確保（空のファイル。exFAT など、`renamex_np` もハードリンクもないディスク）で作るのは、そのフォルダーの FolderLock をこのスレッドが持っているときだけ。ユーザープリセットはロックの中で保存するので変わらない。**ロックを持たない書き出し（Export で、新しい名前）は、そのようなディスクでは保存しない**（文面で知らせる。以前は名前の確保で保存していた）。FAT 系のディスクでの動作は保証しない（Kit D-046）。
+  3. 同じスレッドが同じフォルダーのロックを 2 回取ろうとすると、待たずに失敗する（以前は 3 秒待ってから「in use by another FMLUME」）。製品のコードでは起きない。
+- テストの注入口: 以前は製品のバイナリーに入っていた（既定値で何もしない）。今は、テストのプログラムだけが、注入口つきの別のライブラリー `FMLUMECoreFaults`（`FMLUME_FILE_FAULTS=1`、Kit の `CHEEBOW_AUDIO_FILE_FAULTS=1`）をリンクする。プラグインと `fmlume-qa` には入らない（CTest `fmlume_no_file_faults`）。名前は以前と同じ（`Presets/SafeFileFaults.h`）。一時ファイルの名前の衝突のテストで使う名前は、Kit のもの（`.cheebow-file-faults-collision.tmp`）になった。
+- 変えていないもの: Bundle ID、AU・VST3 の識別子、パラメーター（ID・順序・範囲・既定値・意味）、状態とプリセットの形式とバイト列、Factory 音色、DSP、UI、版（0.1.1）。検証の結果は `../CheebowAudioKit/docs/COMMONIZATION_6_1_FMLUME_REPORT.md`。
+- `scripts/test_cmake_guards.sh` は、環境変数 `FMLUME_KIT_DIR` があれば、手元の Kit を別の引数で渡す（ネットワークを使わない）。
+
+## D-069 CheebowAudioKit を SDK から取得する。Kit の K-1・K-2 の修正を反映する（Kit D-047、2026-12-04）
+- 利用者の指示（CheebowAudioKit D-047）: CheebowAudioKit の開発リポジトリーは Private のまま。公開する製品が使う部分は、そこから生成する配布専用の **CheebowAudioKit SDK**（`cheebow/CheebowAudioKit-SDK`、公開予定）で配る。FMLUME は SDK の完全なコミット SHA を FetchContent で参照する。Kit のソースの写しは持たない（Vendoring しない）。
+- `CMakeLists.txt`: `FMLUME_KIT_SDK_VERSION`（0.1.0）、`FMLUME_KIT_SDK_COMMIT`（SDK のリポジトリーのコミット）、`FMLUME_KIT_SOURCE_COMMIT`（その SDK の元の Kit のコミット。別のリポジトリーの別の SHA）、`FMLUME_KIT_SDK_REPOSITORY`（キャッシュ変数。中身は SHA が決める。SDK の公開前はローカルの SDK のリポジトリーを渡す）。
+  - 取得したものが SDK なら、`SDK-MANIFEST.json` の名前・版・元のコミット、全ファイルの SHA-256、余分なファイルがないこと、固定したコミットで未変更であることを確かめる。
+  - 開発: `-DFETCHCONTENT_SOURCE_DIR_CHEEBOWAUDIOKIT=<手元の Kit>` で、Kit と FMLUME を同時に変えられる（SDK を毎回作らない）。手元の Kit の `core/`・`testing/core/`・`cmake/`・`sdk/template/`・`sdk/sdk.json`・`CMakeLists.txt` が `FMLUME_KIT_SOURCE_COMMIT` と違えば警告する（6-1 では構成を止めていた）。
+  - **配布（`-DFMLUME_DISTRIBUTION_BUILD=ON`。`scripts/package.sh` が渡す）**: ローカルの override（キャッシュに残ったものを含む）、`FETCHCONTENT_FULLY_DISCONNECTED`・`UPDATES_DISCONNECTED`、開発用の識別子、自動コピーを拒否し、取得したものが固定した SDK そのものでなければ止まる。
+  - 使った Kit は `<ビルド>/fmlume-kit-source.txt` に書く（バイナリーには入れない）。
+- Kit の K-1（`FolderLock` を別のスレッドで破棄したときの記録）と K-2（`Stage::lockFolder`・`Stage::lockFile`）を反映: `SafeFile.cpp` は文面の文字列を探さず、段階で分ける。鍵ファイルを開けないときと、作ったフォルダーがその間に消えたときは、0.1.1 と同じ「cannot be written to」（6-1 では、フォルダーが消えたときだけ「could not be locked (error N)」になっていた。0.1.1 に戻した）。ロックは別のスレッドで外してよい。
+- テスト: K-1（別のスレッドで外したロックを、取ったスレッドがまた取れる）、鍵ファイルがシンボリックリンクのとき（0.1.1 と同じ文面）。`scripts/test_cmake_guards.sh` に配布用ビルドの 7 ケース（`FMLUME_KIT_SDK_REPOSITORY`・`FMLUME_KIT_DIR` の環境変数）。
+- 変えていないもの: 識別子、パラメーター、状態・プリセットの形式、Factory 音色、DSP、UI、文面、版（0.1.1）。プラグインのバイナリーは、SDK からでも手元の Kit からでも同じ。検証は `../CheebowAudioKit/docs/SDK_DISTRIBUTION_REPORT.md`。
+- SDK を公開するまで、この枝（`kit-safefile`）は公開リポジトリーへ push しない。GitHub Actions も SDK の公開まで取得できない。

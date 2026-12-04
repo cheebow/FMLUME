@@ -156,7 +156,7 @@ void PresetManager::rescanUser (std::vector<std::string>* errors)
             for (int attempt = 0; attempt < 3 && read; ++attempt)
             {
                 const auto after = files::FileStamp::of (f);
-                if (after == stamp) break;
+                if (stamp.matches (after)) break;
                 stamp = after;
                 read = readFile (f, text);
             }
@@ -314,7 +314,7 @@ PresetManager::SaveOutcome PresetManager::writeUser (Preset preset, const std::s
     {
         if (now.exists) { if (error) *error = "a preset named '" + name + "' already exists"; return SaveOutcome::exists; }
     }
-    else if (! replacing->exists || now != *replacing)
+    else if (! replacing->exists || ! replacing->matches (now))
     {
         if (error) *error = "the preset '" + name + "' was changed or removed by another FMLUME in the meantime, so it was not replaced. Nothing was written";
         return SaveOutcome::changed;
@@ -330,7 +330,14 @@ PresetManager::SaveOutcome PresetManager::writeUser (Preset preset, const std::s
     preset.meta.modifiedAt = nowIso8601();
     std::string text;
     if (! presetText (preset, text, error)) return SaveOutcome::failed;
-    const auto written = files::writeFile (path, text, exists ? files::PublishMode::over : files::PublishMode::asNew);
+    // A replacement is checked against the agreed file once more immediately before the rename (it
+    // may have been changed meanwhile by a program that does not take the folder lock).
+    const auto written = exists ? files::replaceAgreed (path, text, *replacing) : files::writeFile (path, text, files::PublishMode::asNew);
+    if (written.status == files::Status::targetChanged)
+    {
+        if (error) *error = "the preset '" + name + "' was changed or removed by another FMLUME in the meantime, so it was not replaced. Nothing was written";
+        return SaveOutcome::changed;
+    }
     if (written.status == files::Status::targetExists)
     {
         // (a program that does not take the folder lock created it between the check and the write)
