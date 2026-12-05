@@ -40,5 +40,6 @@ private:
     std::string currentId;
     juce::String activeTag;
     int knownCount = -1;
+    kit::DialogOwner dialogs { *this }; // Delete preset?: in the editor's theme, closed unanswered with the browser
 };
 } // namespace ui

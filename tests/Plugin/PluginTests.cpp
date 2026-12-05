@@ -793,9 +793,9 @@ FM_TEST ("numberinput", "Every value box of the editor: invalid text changes not
     p.addListener (&l);
     std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
     CHECK (editor != nullptr);
-    std::vector<ui::LumeSlider*> sliders;
+    std::vector<ui::ValueSlider*> sliders;
     std::function<void (juce::Component&)> walk = [&] (juce::Component& c) {
-        if (auto* s = dynamic_cast<ui::LumeSlider*> (&c)) sliders.push_back (s);
+        if (auto* s = dynamic_cast<ui::ValueSlider*> (&c)) sliders.push_back (s);
         if (auto* tabs = dynamic_cast<juce::TabbedComponent*> (&c))
             for (int i = 0; i < tabs->getNumTabs(); ++i)
                 if (auto* content = tabs->getTabContentComponent (i)) if (content->getParentComponent() == nullptr) walk (*content);

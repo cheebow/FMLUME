@@ -300,9 +300,10 @@ void ExplorerPanel::keepMenu()
     const Preset p = ctx.snapshot();
     for (int i = 0; i < kNumMacros; ++i)
         m.addItem (10 + i, "Macro: " + (p.meta.macroNames[(size_t) i].empty() ? "Macro " + juce::String (i + 1) : utf8 (p.meta.macroNames[(size_t) i])), true, locks.macros[(size_t) i]);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&keepUnchanged), [safe = juce::Component::SafePointer<ExplorerPanel> (this)] (int r) {
-        if (safe == nullptr || r <= 0) return;
-        auto& l = safe->locks;
+    // in the editor's theme; no answer once the button has gone
+    kit::showMenu (std::move (m), keepUnchanged, [this] (int r) {
+        if (r <= 0) return;
+        auto& l = locks;
         if (r == 1) l.graph = ! l.graph;
         else if (r == 2) l.ratios = ! l.ratios;
         else if (r == 3) l.envelopes = ! l.envelopes;
@@ -310,8 +311,8 @@ void ExplorerPanel::keepMenu()
         else if (r >= 10) l.macros[(size_t) (r - 10)] = ! l.macros[(size_t) (r - 10)];
         int n = (l.graph ? 1 : 0) + (l.ratios ? 1 : 0) + (l.envelopes ? 1 : 0) + (l.fx ? 1 : 0);
         for (bool b : l.macros) n += b ? 1 : 0;
-        safe->keepUnchanged.setButtonText (n > 0 ? "Keep unchanged (" + juce::String (n) + ")" : "Keep unchanged...");
-    });
+        keepUnchanged.setButtonText (n > 0 ? "Keep unchanged (" + juce::String (n) + ")" : "Keep unchanged...");
+    }, juce::PopupMenu::Options().withTargetComponent (&keepUnchanged));
 }
 
 void ExplorerPanel::pushSettings()

@@ -15,8 +15,8 @@ FmlumeAudioProcessorEditor::FmlumeAudioProcessorEditor (FmlumeAudioProcessor& p)
     addAndMakeVisible (simple);
     addChildComponent (advanced);
     addChildComponent (browser);
-    header.simpleBtn.onClick = [this] { if (header.simpleBtn.getToggleState()) showPage (false); };
-    header.advancedBtn.onClick = [this] { if (header.advancedBtn.getToggleState()) showPage (true); };
+    // a press on either (also the one already shown) shows that page and closes the browser
+    header.viewSwitch.onPress = [this] (int index) { showPage (index == 1); };
     header.onSave = [this] { savePresetDialog(); };
     header.onBrowse = [this] { showBrowser (! showingBrowser); };
     browser.onClose = [this] { showBrowser (false); };
@@ -38,26 +38,26 @@ FmlumeAudioProcessorEditor::FmlumeAudioProcessorEditor (FmlumeAudioProcessor& p)
     addAndMakeVisible (bendWheel);
     addAndMakeVisible (modWheel);
 
-    ui::styleLabel (status, 12.5f, ui::col::textDim);
-    status.setText ("Ready. Hover over any control for help.", juce::dontSendNotification);
+    // status line as before: 12.5 px, the label's insets, shrinks to 70 % before cutting; messages in the text colour
+    // (errors red with "! "), back to empty after a while
+    status.fontSize = 12.5f;
+    status.textInsets = juce::BorderSize<int> (1, 5, 1, 5);
+    status.minimumHorizontalScale = 0.7f;
+    status.show ("Ready. Hover over any control for help.", ui::kit::StatusLine::Tone::normal, 0);
     addAndMakeVisible (status);
 
     setResizable (true, true);
     setResizeLimits (960, 660, 1920, 1240);
     setSize (1200, 800);
     refreshAll();
-    // The host keeps its keys (docs/DECISIONS.md D-043, D-049): only text fields hold the keyboard.
-    // The editor itself is the sink: it accepts focus but handles no key, so keys go to the host.
-    ui::markAsFocusSink (*this);
-    ui::releaseKeysAfterTextEntry (*this);
-    juce::Desktop::getInstance().addFocusChangeListener (this);
+    ui::releaseKeysAfterTextEntry (*this); // the guard (focusGuard) made the editor the sink
     startTimerHz (30);
 }
 
 FmlumeAudioProcessorEditor::~FmlumeAudioProcessorEditor()
 {
     stopTimer();
-    juce::Desktop::getInstance().removeFocusChangeListener (this);
+    dialogs.closeAll(); // unanswered: nothing is saved after the editor has gone
     // Keys or the bend wheel may still be held on screen when the window closes.
     keyboardState.allNotesOff (0);
     processor.setUiPitchBend (0.0f);
@@ -65,18 +65,6 @@ FmlumeAudioProcessorEditor::~FmlumeAudioProcessorEditor()
     // An unfinished variation audition must not outlive the editor.
     processor.withModel ([] (PatchController& pc) { pc.cancelPreview(); return 0; });
     setLookAndFeel (nullptr);
-}
-
-juce::Component* FmlumeAudioProcessorEditor::focusTargetFor (juce::Component* focused)
-{
-    // other windows and popup menus are none of our business
-    if (focused == nullptr || focused == this || ! isParentOf (focused)) return nullptr;
-    return ui::mayHoldKeyboardFocus (*focused) ? nullptr : this;
-}
-
-void FmlumeAudioProcessorEditor::globalFocusChanged (juce::Component* focused)
-{
-    if (auto* target = focusTargetFor (focused)) target->grabKeyboardFocus();
 }
 
 void FmlumeAudioProcessorEditor::paint (juce::Graphics& g) { g.fillAll (ui::col::bg); }
@@ -107,7 +95,7 @@ void FmlumeAudioProcessorEditor::showPage (bool adv)
 void FmlumeAudioProcessorEditor::showBrowser (bool show)
 {
     showingBrowser = show;
-    header.browserOpen = show;
+    header.setBrowserOpen (show);
     browser.setVisible (show);
     simple.setVisible (! show && ! showingAdvanced);
     advanced.setVisible (! show && showingAdvanced);
@@ -127,14 +115,12 @@ void FmlumeAudioProcessorEditor::refreshAll()
     const juce::String stateError = processor.takeStateError();
     if (stateError.isNotEmpty())
     {
-        setStatus ("The sound saved in this project could not be restored (" + stateError + "). The current sound was kept.", true);
-        statusCountdown = 30 * 30; // stays for 30 s
+        setStatus ("The sound saved in this project could not be restored (" + stateError + "). The current sound was kept.", true, 30); // stays for 30 s
     }
     const juce::String stateNotice = processor.takeStateNotice();
     if (stateNotice.isNotEmpty())
     {
-        setStatus ("While restoring this project: " + stateNotice + ".", false);
-        statusCountdown = 30 * 20;
+        setStatus ("While restoring this project: " + stateNotice + ".", false, 20);
     }
 }
 
@@ -156,18 +142,12 @@ void FmlumeAudioProcessorEditor::timerCallback()
         seenHostKey = hostKey;
         refreshAll();
     }
-    if (statusCountdown > 0 && --statusCountdown == 0)
-    {
-        status.setColour (juce::Label::textColourId, ui::col::textDim);
-        status.setText ({}, juce::dontSendNotification);
-    }
 }
 
-void FmlumeAudioProcessorEditor::setStatus (const juce::String& text, bool error)
+void FmlumeAudioProcessorEditor::setStatus (const juce::String& text, bool error, int seconds)
 {
-    status.setColour (juce::Label::textColourId, error ? ui::col::bad : ui::col::text);
-    status.setText ((error ? "! " : "") + text, juce::dontSendNotification);
-    statusCountdown = 30 * (error ? 8 : 5);
+    if (seconds <= 0) seconds = error ? 8 : 5;
+    status.show ((error ? "! " : "") + text, error ? ui::kit::StatusLine::Tone::error : ui::kit::StatusLine::Tone::info, seconds * 1000);
 }
 
 void FmlumeAudioProcessorEditor::handleNoteOn (juce::MidiKeyboardState*, int, int note, float velocity) { processor.uiNote (note, velocity, true); }
@@ -176,43 +156,31 @@ void FmlumeAudioProcessorEditor::handleNoteOff (juce::MidiKeyboardState*, int, i
 void FmlumeAudioProcessorEditor::savePresetDialog()
 {
     const Preset p = ctx.snapshot();
-    auto* w = new juce::AlertWindow ("Save Preset", "Saved to your user preset folder. Factory presets are never overwritten.", juce::MessageBoxIconType::NoIcon, this);
-    w->addTextEditor ("name", ui::utf8 (p.meta.displayName), "Name");
-    w->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    juce::Component::SafePointer<FmlumeAudioProcessorEditor> safe (this);
-    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int result) {
-        const juce::String name = w->getTextEditorContents ("name").trim();
-        if (safe == nullptr || result != 1 || name.isEmpty()) return;
+    // Owned by the editor (dialogs): in the editor's theme, and closed unanswered when the editor goes.
+    dialogs.askText ("Save Preset", "Saved to your user preset folder. Factory presets are never overwritten.", ui::utf8 (p.meta.displayName), "Save", "Cancel",
+                     [this] (const juce::String& typed) {
+        const juce::String name = typed.trim();
+        if (name.isEmpty()) return;
         // `replacing`: the file the user agreed to replace (as it was when the question was asked).
         // If another instance saves over it, or removes it, before the answer comes, nothing is
         // written: the user is told and can save again (LEGACY-006).
-        auto doSave = [safe, name] (std::optional<fmlume::files::FileStamp> replacing) {
-            if (safe == nullptr) return;
+        auto doSave = [this, name] (std::optional<fmlume::files::FileStamp> replacing) {
             auto outcome = fmlume::PresetManager::SaveOutcome::failed;
-            const juce::String err = safe->processor.savePreset (name, replacing.has_value() ? &*replacing : nullptr, &outcome);
+            const juce::String err = processor.savePreset (name, replacing.has_value() ? &*replacing : nullptr, &outcome);
             if (outcome == fmlume::PresetManager::SaveOutcome::exists)
-                safe->setStatus ("Not saved: a user preset named \"" + name + "\" has appeared in the meantime. Save again to replace it or choose another name.", true);
+                setStatus ("Not saved: a user preset named \"" + name + "\" has appeared in the meantime. Save again to replace it or choose another name.", true);
             else if (outcome == fmlume::PresetManager::SaveOutcome::changed)
-                safe->setStatus ("Not saved: \"" + name + "\" was changed by another FMLUME after you were asked. Save again to decide.", true);
-            else if (err.isNotEmpty()) safe->setStatus ("Save failed: " + err, true);
-            else safe->setStatus ("Saved \"" + name + "\".", false);
-            safe->refreshAll(); // also after a refusal: the folder is not what the list showed
+                setStatus ("Not saved: \"" + name + "\" was changed by another FMLUME after you were asked. Save again to decide.", true);
+            else if (err.isNotEmpty()) setStatus ("Save failed: " + err, true);
+            else setStatus ("Saved \"" + name + "\".", false);
+            refreshAll(); // also after a refusal: the folder is not what the list showed
         };
-        const auto target = safe->processor.presetManager().saveTarget (name.toStdString());
+        const auto target = processor.presetManager().saveTarget (name.toStdString());
         if (target.stamp.exists)
-        {
-            juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                              .withIconType (juce::MessageBoxIconType::QuestionIcon)
-                                              .withTitle ("Overwrite preset?")
-                                              .withMessage ("A user preset named \"" + name + "\" already exists.")
-                                              .withButton ("Overwrite", 1)
-                                              .withButton ("Cancel", 0)
-                                              .withAssociatedComponent (safe.getComponent()),
-                                          [doSave, stamp = target.stamp] (int r) { if (r == 1) doSave (stamp); });
-        }
+            dialogs.confirm ("Overwrite preset?", "A user preset named \"" + name + "\" already exists.", "Overwrite", "Cancel",
+                             [doSave, stamp = target.stamp] (bool overwrite) { if (overwrite) doSave (stamp); });
         else doSave (std::nullopt);
-    }), true);
+    }, "Name");
 }
 
 void FmlumeAudioProcessorEditor::fileDialog (bool save)

@@ -1,42 +1,38 @@
+// FMLUME's controls on the CheebowAudioKit series UI (stage 6E-2, docs/DECISIONS.md D-071). The Kit's ValueSlider,
+// Knob, PerformanceWheel and keyboard-focus rules were extracted from this file (through SONOVEIL); FMLUME keeps here
+// what is its own:
+//   - its rule for typed values (LEGACY-004, below), on every value box,
+//   - the knobs bound to its host parameters (HostKnob: the value with its unit, "(host automatable)") and to its
+//     model (ModelKnob: edits go through the PatchController; ratio snapping),
+//   - its layout helpers (layoutKnobRow, styleLabel, styleCombo).
 #pragma once
 #include "UI/Common/Ctx.h"
 #include "UI/Common/Theme.h"
 
+#include <cheebow/audio/ui/Controls.h>
+#include <cheebow/audio/ui/Focus.h>
+#include <cheebow/audio/ui/Popups.h>
+#include <cheebow/audio/ui/Widgets.h>
+
 namespace ui
 {
-// Slider with FMLUME's interaction rules: Shift = fine, Option/Alt-click = default,
-// double-click = type a value, right-click = context menu.
-class LumeSlider : public juce::Slider
-{
-public:
-    LumeSlider();
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseDrag (const juce::MouseEvent&) override;
-    void mouseDoubleClick (const juce::MouseEvent&) override;
-    std::function<void()> onReset;                          // restore the default value
-    std::function<void()> onDoubleClick;                    // replaces "type a value" when set
+// Sliders follow the series' interaction rules (the Kit's ValueSlider): Shift = fine, Option/Alt-click = default,
+// double-click = type a value, right-click = context menu. Keys belong to the host.
+using kit::ValueSlider;
 
-    // Typed values (the value box). The whole text must be one number, optionally followed by the
-    // unit: anything else leaves the slider exactly where it is, without a change notification or
-    // an automation gesture (LEGACY-004). JUCE's default reads "abc" as 0 and "12abc" as 12.
-    // The unit is `typedUnit`, or the text value suffix when that is empty. `typedToValue` converts
-    // the typed number to the slider's own scale (default: the number itself).
-    double getValueFromText (const juce::String& text) override;
-    juce::String typedUnit;
-    std::function<double (double)> typedToValue;
-};
+// FMLUME's rule for typed values (the value box). The whole text must be one number, optionally followed by the
+// unit: anything else leaves the slider exactly where it is, without a change notification or an automation
+// gesture (LEGACY-004). JUCE's default reads "abc" as 0 and "12abc" as 12. The unit is `unit`, or the slider's text
+// value suffix when that is empty. `toValue` converts the typed number to the slider's own scale (default: the
+// number itself). Call again to change the unit (ModelKnob::setCode).
+void setTypedValueRule (ValueSlider& slider, const juce::String& unit = {}, std::function<double (double)> toValue = {});
 
-// Rotary knob with caption above and editable value below.
-class Knob : public juce::Component
+// Rotary knob with caption above and editable value below (the Kit's Knob, with FMLUME's typed-value rule).
+class Knob : public kit::Knob
 {
 public:
     explicit Knob (const juce::String& caption = {});
-    void resized() override;
-    void setCaption (const juce::String& text) { caption.setText (text, juce::dontSendNotification); }
     void setAccent (juce::Colour c) { slider.setColour (juce::Slider::rotarySliderFillColourId, c); }
-    LumeSlider slider;
-    juce::Label caption;
-    bool large = false;
 };
 
 // Knob attached to a host (APVTS) parameter.
@@ -75,50 +71,22 @@ private:
     std::unique_ptr<juce::ButtonParameterAttachment> attachment;
 };
 
-// Wheel next to the on-screen keyboard (same control as POLYBRISK's). Pitch bend is centred and
-// springs back on release; modulation starts at the bottom and stays where it is left.
-// Not a parameter: values are reported through onChange (bend -1..1, modulation 0..1).
-class PerformanceWheel final : public juce::Component, public juce::SettableTooltipClient
-{
-public:
-    enum class Kind { pitchBend, modulation };
-    PerformanceWheel (Kind kind, const juce::String& labelText);
-    void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override;
-    void mouseDoubleClick (const juce::MouseEvent&) override;
-    // Shows a value that arrived over MIDI (does not call onChange; ignored while dragging).
-    void setDisplayValue (float newValue);
-    std::function<void (float)> onChange;
-    static constexpr int labelHeight = 14;
-
-private:
-    juce::Rectangle<float> track() const;
-    void setValue (float newValue);
-    Kind kind;
-    juce::String label;
-    float value = 0.0f, valueAtDown = 0.0f;
-};
+// Wheel next to the on-screen keyboard (the series' control, as in POLYBRISK). Pitch bend is centred and springs
+// back on release; modulation starts at the bottom and stays where it is left. Not a parameter: values are reported
+// through onChange (bend -1..1, modulation 0..1).
+using kit::PerformanceWheel;
 
 // Lays `items` out side by side in equal cells of `row`; each is centred in its cell and at most
 // `maxSize` wide and high (and `pad` narrower than the cell).
 void layoutKnobRow (juce::Rectangle<int> row, const std::vector<juce::Component*>& items, int maxSize, int pad = 4);
 
-// ---- Leaving the keyboard to the host (same mechanism as POLYBRISK) ----------------------------
-// JUCE buttons and combo boxes take keyboard focus when clicked and then handle Return / arrow
-// keys themselves; in a plug-in that steals the host's shortcuts. Policy: only text fields may
-// hold the keyboard. When anything else receives focus, the editor moves it at once to a "sink"
-// component that handles no keys, so the keys reach the host.
-// Setting setWantsKeyboardFocus (false) per component is not enough: JUCE restores the flag when
-// a component is enabled / disabled, and components of hidden tabs are not in the hierarchy.
-void markAsFocusSink (juce::Component& component);
-bool isFocusSink (const juce::Component& component);
-// May this component keep the keyboard? True for text fields (and anything inside one) and sinks.
-bool mayHoldKeyboardFocus (const juce::Component& component);
-// Makes every text field under `root` give the keyboard back when typing ends (Esc, and Return
-// in single-line fields). Existing handlers are kept. Safe to call repeatedly.
-void releaseKeysAfterTextEntry (juce::Component& root);
+// ---- Leaving the keyboard to the host (the series' rules, docs/DECISIONS.md D-043, D-049) -------------------------
+// Only text fields may hold the keyboard. When anything else receives focus, the editor moves it at once to a "sink"
+// that handles no keys, so the keys reach the host (kit::KeyboardFocusGuard).
+using kit::isFocusSink;
+using kit::markAsFocusSink;
+using kit::mayHoldKeyboardFocus;
+using kit::releaseKeysAfterTextEntry;
 
 // Model strings are UTF-8 std::strings.
 inline juce::String utf8 (const std::string& s) { return juce::String (juce::CharPointer_UTF8 (s.c_str())); }
@@ -130,12 +98,7 @@ inline juce::String joinTags (const std::vector<std::string>& tags)
 }
 
 // Sets a host parameter (normalised 0..1) as one complete automation gesture.
-inline void setHostParam (juce::RangedAudioParameter& p, float normalised)
-{
-    p.beginChangeGesture();
-    p.setValueNotifyingHost (normalised);
-    p.endChangeGesture();
-}
+inline void setHostParam (juce::RangedAudioParameter& p, float normalised) { kit::setParameterAsGesture (p, normalised); }
 
 void styleCombo (juce::ComboBox& c, const juce::StringArray& items, const juce::String& tooltip = {});
 void styleLabel (juce::Label& l, float size = 12.0f, juce::Colour colour = col::textDim, juce::Justification j = juce::Justification::centredLeft);

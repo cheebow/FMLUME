@@ -36,7 +36,8 @@ public:
         slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 58, 18);
         slider.setRange (lo, hi, step);
         slider.setTextValueSuffix (suffix);
-        slider.getProperties().set ("bipolar", lo < 0.0f);
+        setTypedValueRule (slider); // FMLUME's rule (LEGACY-004); the unit is the suffix
+        kit::setBipolar (slider, lo < 0.0f);
         slider.setTooltip (captionText);
         slider.onValueChange = [this] {
             if (updating) return;
@@ -59,7 +60,7 @@ public:
         slider.setValue (get (p), juce::dontSendNotification);
         updating = false;
     }
-    LumeSlider slider;
+    ValueSlider slider;
     juce::Label caption;
     int captionWidth = 86;
 
@@ -81,7 +82,7 @@ public:
     {
         slider.setRange (lo, hi, step);
         slider.setTextValueSuffix (suffix);
-        slider.getProperties().set ("bipolar", lo < 0.0f);
+        kit::setBipolar (slider, lo < 0.0f);
         slider.setTooltip (captionText);
         slider.onValueChange = [this] {
             if (updating) return;

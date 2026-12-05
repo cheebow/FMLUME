@@ -91,7 +91,8 @@ struct SnapshotApp final : public juce::JUCEApplication
                 {
                     ++textFields;
                     if (target != nullptr) { std::printf ("PROBLEM: a text field would lose the keyboard\n"); ++problems; }
-                    if (! c.getProperties().contains ("fmlumeReleasesFocus")) { std::printf ("PROBLEM: text field '%s' never gives the keyboard back\n", c.getName().toRawUTF8()); ++problems; }
+                    // marked by the Kit's releaseKeysAfterTextEntry (cheebow/audio/ui/Focus.h, stage 6E-2)
+                    if (! c.getProperties().contains ("cheebowReleasesFocus")) { std::printf ("PROBLEM: text field '%s' never gives the keyboard back\n", c.getName().toRawUTF8()); ++problems; }
                     return;
                 }
                 if (target != editor) { std::printf ("PROBLEM: %s '%s' can keep the keyboard\n", typeid (c).name(), c.getName().toRawUTF8()); ++problems; }

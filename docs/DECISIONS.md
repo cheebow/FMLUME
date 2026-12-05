@@ -525,3 +525,18 @@
 - CheebowAudioKit SDK 0.1.0 を `https://github.com/cheebow/CheebowAudioKit-SDK`（Public）に公開した。コミット `5ff4a4867e631c3529d441cfa849810c08477eea`（タグ `v0.1.0`）、元の Kit のコミット `5dd41586c0dc7aeaf61fcb65122d3a74d4604349`。D-069 の固定と同じなので、`CMakeLists.txt` は変えない。`FMLUME_KIT_SDK_REPOSITORY` の既定値（公開 URL）のまま、認証なしで構成できる。
 - **D-068・D-069 の「公開リポジトリーへ push しない」を変更する。** 6-1 の途中のコミット（`ea5e770`）は Private の Kit を直接取得するので、第三者がビルドできない。公開用の枝 `kit-sdk` には、`origin/main` の上に、6-1 と SDK への依存を 1 つにまとめたコミット（ローカルの `7c5db8f` と同じツリー）を置き、それを公開する。ローカルの枝 `kit-safefile`（`ea5e770`・`7c5db8f`）は記録として残し、push しない。
 - 版（0.1.1）、識別子、パラメーター、形式、音色、DSP、UI は変えない。リリース、署名、公証、インストールはしない。次の版をいつ出すかは、共通化のまとまった段階で判断する。
+
+## D-071 共通 UI を CheebowAudioKit SDK 0.6.0 から使う（Kit 段階 6E-2、Kit D-055、2026-12-05）
+- **SDK の更新（1 段目、コミット `3a488a7`）**: SDK 0.1.0 から 0.5.0 へ。Core で変わったのは SafeFile だけ（Kit K-3: 名前を確保する方式を、呼んだスレッドがファイルのフォルダーかその上のフォルダーのロックを持つときに使う。確保した名前が消されたら ioError）。FMLUME の検査（`folderLockedByThisThread`。ファイルのフォルダーのロックだけを数える）は Kit より厳しいので残し、その違いを `tests/Integration/KitFilesTests.cpp` で確かめる。重複する製品側の検査で、安全に消せると確かめられたものはない。
+- **UI の移行（2 段目）**: `Source/UI/Common` を Kit の共通 UI（`CheebowAudioKit::juce_ui`、`cheebow::audio::ui`）の上の薄い層にした。`CHEEBOW_KIT_WITH_JUCE` を ON にし、JUCE（`external/JUCE`）を SDK より前に足す。
+  - Kit へ移したもの: テーマと LookAndFeel（`Theme::series` に FMLUME の色）、`ValueSlider`・`Knob`、ヘッダー（`kit::Header` と `SegmentedControl`）、ホイール、出力メーター、フォーカス（`KeyboardFocusGuard`）、メニュー（`showMenu`）、確認と名前の入力（`DialogOwner`）、状態の行（`StatusLine`）。
+  - FMLUME に残したもの: 色の定数とロゴ、製品名の描き方（シアン → バイオレットに少しピンク、DEV の印の位置）、入力された値の規則（`setTypedValueRule`。`text::parseValueText`。LEGACY-004）、`HostKnob`（単位付きの値と「host automatable」の説明）、`ModelKnob`（`PatchController` を通す編集、比の刻み）、`HostToggle`、`layoutKnobRow`・`styleLabel`・`styleCombo`（Kit の同名の部品と意味が違う）。FM のアルゴリズムの表示と編集、Sound Explorer、Sound Morphing、マクロ、プリセットブラウザーは製品のまま。
+  - Kit に足したもの（SDK 0.6.0）: アクセント以外の色のノブのグラデーションの組（橙 → ピンク）、入力をそのまま製品の規則で解釈する口（`ValueSlider::parseTypedText`）、ヘッダーのロゴの幅の固定と製品名の描画（`logoAreaWidth`、`drawWordmark`）。
+- **意図した見た目と動作の変化**:
+  - 無効なボタンの縁が少し薄くなる（Kit 6D の見た目。シリーズで共通）。
+  - 確認と名前の入力のダイアログ、メニューが、開いた画面のテーマで描かれる。
+  - ダイアログは開いた画面のもので、画面を閉じると答えずに閉じる（保存・上書き・削除・マクロの合わせ込みは行わない）。以前のコードも、画面がなくなった後の答えを `SafePointer` で捨てていた。ダイアログを画面と一緒に閉じる処理は、以前のコードにはなかった。
+  - それ以外の画面（配色、グラデーション、配置、ノブの操作、数値の入力）は移行前と同じ。開発用ビルドで撮った 20 枚と使い方の画像 10 枚で確かめた。
+- 音声・状態・ホストから見えるパラメーターは、PluginLab と `fmlume-qa` で、SDK の更新と UI の移行のそれぞれの前後でビット一致を確かめた。
+- `tests/Plugin/UiKitTests.cpp` を足した。ダイアログを開くテストは子プロセス（`FMLUMEPluginTests --ui-dialogs-child`）で動かし、実時間処理のテストのヒープの計測と混ぜない。
+- 版（0.1.1）、識別子、パラメーター、状態とプリセットの形式、音色、DSP は変えない。リリース、署名、公証、インストールはしない。詳細は `../CheebowAudioKit/docs/COMMONIZATION_6E_2_FMLUME_REPORT.md`。

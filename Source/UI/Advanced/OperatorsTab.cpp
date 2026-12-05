@@ -299,19 +299,13 @@ void OperatorsTab::fitMacros()
         juce::String n = utf8 (now.meta.macroNames[(size_t) i]).trim();
         names << (i ? ", " : "") << (n.isEmpty() ? "Macro " + juce::String (i + 1) : n);
     }
-    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                      .withIconType (juce::MessageBoxIconType::QuestionIcon)
-                                      .withTitle ("Fit macros 1-4 to the routing?")
-                                      .withMessage ("What " + names + " control will be re-assigned for the current routing.\n"
-                                                    "Targets you set for these four in the Macro Editor are replaced. Macros 5-8 and the knob positions stay as they are.")
-                                      .withButton ("Fit", 1)
-                                      .withButton ("Cancel", 0)
-                                      .withAssociatedComponent (this),
-                                  [safe = juce::Component::SafePointer<OperatorsTab> (this)] (int r) {
-                                      if (safe == nullptr || r != 1) return;
-                                      if (safe->ctx.edit ([] (Preset& p) { assignCommonMacros (p.data); }))
-                                          safe->ctx.say ("Macros 1-4 now follow the current routing.");
-                                  });
+    dialogs.confirm ("Fit macros 1-4 to the routing?",
+                     "What " + names + " control will be re-assigned for the current routing.\n"
+                     "Targets you set for these four in the Macro Editor are replaced. Macros 5-8 and the knob positions stay as they are.",
+                     "Fit", "Cancel", [this] (bool fit) {
+                         if (fit && ctx.edit ([] (Preset& p) { assignCommonMacros (p.data); }))
+                             ctx.say ("Macros 1-4 now follow the current routing.");
+                     });
 }
 
 void OperatorsTab::setExpanded (bool e)

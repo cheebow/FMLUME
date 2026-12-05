@@ -136,11 +136,12 @@ MIDI + UIノート ─▶ Performer（Chord → Arp → サンプルオフセッ
 ## UI 構成（`Source/UI`）
 
 ```text
-Header        ロゴ, プリセット名/カテゴリ/編集マーク, Prev/Next, Fav, Save, File, Undo/Redo, Simple/Advanced, CPU/Voices, 出力メーター
+Header        ロゴと製品名, Prev/Next, プリセット名（ブラウザーを開く）/編集マーク, Save, SIMPLE/ADVANCED, OUT（Master Gain）と出力メーター
 SimplePage    BrowserPanel(Choose) | MacroPanel(Shape) / ExplorerPanel(Explore) + QuickFxPanel(Finish)
 AdvancedPage  Operators(GraphView + 選択オペレーター, Expand で結線図を全面) | Modulation(LFO, ModEnv, Matrix, Macro Editor) | FX | Performance
 ```
 
+- 共通の部品は CheebowAudioKit の共通 UI（`CheebowAudioKit::juce_ui`、名前空間 `cheebow::audio::ui`。段階 6E-2、D-071）。テーマ（`Theme::series` に FMLUME の色）、LookAndFeel、`ValueSlider`・`Knob`、ヘッダー（`kit::Header`。ロゴと製品名、SIMPLE / ADVANCED は FMLUME が設定する）、ホイール、出力メーター、フォーカス（`KeyboardFocusGuard`）、メニュー（`showMenu`）、確認と名前の入力（`DialogOwner`。ダイアログは開いた画面のもので、画面と一緒に閉じ、答えを届けない）、状態の行（`StatusLine`）。`UI/Common/*` は薄い層: FMLUME の色の定数とロゴ、入力された値の解釈（`setTypedValueRule`。`text::parseValueText`）、`HostKnob` / `ModelKnob` / `HostToggle`、配置の補助。FM のアルゴリズムの表示と編集、Sound Explorer、Sound Morphing、マクロ、プリセットブラウザーは製品のもの。
 - `ModelKnob` はパラメーターコードに、`HostKnob` / `HostToggle` はAPVTSにバインド。`BoundSlider / BoundCombo / BoundToggle` は任意フィールドに getter/setter でバインド。
 - Simple と Advanced は同じ `PatchController` を編集するので常に同じ状態を表示する。
 - 未実装機能のボタンは置かない。

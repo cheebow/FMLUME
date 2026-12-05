@@ -58,10 +58,15 @@ int main (int argc, char** argv)
 
     juce::ScopedJuceInitialiser_GUI gui;
     const char* filter = argc > 1 ? argv[1] : nullptr;
+    // The dialog tests open windows on the desktop (AppKit threads): they run only in a child process that the
+    // "uikit" test starts (tests/Plugin/UiKitTests.cpp), never next to the heap watch of the realtime tests.
+    const bool dialogChild = filter != nullptr && std::strcmp (filter, "--ui-dialogs-child") == 0;
     int run = 0;
     for (auto& t : fmtest::registry())
     {
-        if (filter != nullptr && std::strcmp (filter, t.group) != 0 && std::strstr (t.name, filter) == nullptr)
+        const bool dialogTest = std::strcmp (t.group, "uidialogs") == 0;
+        if (dialogChild ? ! dialogTest : dialogTest) continue;
+        if (! dialogChild && filter != nullptr && std::strcmp (filter, t.group) != 0 && std::strstr (t.name, filter) == nullptr)
             continue;
         const int before = fmtest::failures();
         std::printf ("[%s] %s\n", t.group, t.name);

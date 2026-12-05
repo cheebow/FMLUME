@@ -36,13 +36,14 @@ PresetBrowser::PresetBrowser (Ctx& c) : ctx (c)
         juce::PopupMenu m;
         m.addSectionHeader ("New sound from...");
         for (int i = 0; i < (int) Category::Count; ++i) m.addItem (i + 1, categoryName ((Category) i));
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&init), [safe = juce::Component::SafePointer<PresetBrowser> (this)] (int r) {
-            if (safe == nullptr || r <= 0) return;
+        // in the editor's theme; no answer once the button has gone
+        kit::showMenu (std::move (m), init, [this] (int r) {
+            if (r <= 0) return;
             const Category cat = (Category) (r - 1);
-            safe->ctx.proc.withModel ([cat] (PatchController& pc) { pc.newFromCategory (cat); return 0; });
-            safe->ctx.say (juce::String ("New ") + categoryName (cat) + " sound. Shape it with the macros, then Save.");
-            if (safe->onClose) safe->onClose();
-        });
+            ctx.proc.withModel ([cat] (PatchController& pc) { pc.newFromCategory (cat); return 0; });
+            ctx.say (juce::String ("New ") + categoryName (cat) + " sound. Shape it with the macros, then Save.");
+            if (onClose) onClose();
+        }, juce::PopupMenu::Options().withTargetComponent (&init));
     };
     saveAs.setTooltip ("Save the current sound as a user preset");
     saveAs.onClick = [this] { if (onSaveAs) onSaveAs(); };
@@ -59,20 +60,14 @@ PresetBrowser::PresetBrowser (Ctx& c) : ctx (c)
         // rebuilt (an index would then name another preset) and the file may have been replaced by
         // another instance (it is deleted only if it is still the listed file, LEGACY-006).
         const fmlume::PresetEntry listed = *e;
-        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                          .withIconType (juce::MessageBoxIconType::WarningIcon)
-                                          .withTitle ("Delete preset?")
-                                          .withMessage ("\"" + utf8 (e->name) + "\" will be removed from your user presets.")
-                                          .withButton ("Delete", 1)
-                                          .withButton ("Cancel", 0)
-                                          .withAssociatedComponent (this),
-                                      [safe = juce::Component::SafePointer<PresetBrowser> (this), listed] (int r) {
-                                          if (safe == nullptr || r != 1) return;
-                                          std::string err;
-                                          if (! safe->ctx.proc.presetManager().deleteUser (listed, &err)) safe->ctx.say ("Not deleted: " + utf8 (err) + ".", true);
-                                          safe->knownCount = -1;
-                                          safe->refresh (safe->ctx.snapshot());
-                                      });
+        dialogs.confirm ("Delete preset?", "\"" + utf8 (e->name) + "\" will be removed from your user presets.", "Delete", "Cancel",
+                         [this, listed] (bool remove) {
+                             if (! remove) return;
+                             std::string err;
+                             if (! ctx.proc.presetManager().deleteUser (listed, &err)) ctx.say ("Not deleted: " + utf8 (err) + ".", true);
+                             knownCount = -1;
+                             refresh (ctx.snapshot());
+                         }, juce::MessageBoxIconType::WarningIcon);
     };
     folder.setTooltip ("Open the user preset folder in Finder");
     folder.onClick = [this] { const juce::File d (ctx.proc.presetManager().getUserDirectory()); d.createDirectory(); d.revealToUser(); };

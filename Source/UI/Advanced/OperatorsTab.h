@@ -51,5 +51,6 @@ private:
     juce::String routingSignature;
     int templateMatch = -1;
     bool macrosNeedFit = false;
+    kit::DialogOwner dialogs { *this }; // Fit macros 1-4?: in the editor's theme, closed unanswered with the tab
 };
 } // namespace ui

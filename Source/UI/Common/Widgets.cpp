@@ -20,80 +20,23 @@ bool Ctx::edit (const std::function<void (fmlume::Preset&)>& fn, bool forceNew)
     return run ([&] (fmlume::PatchController& c) { return c.edit (fn, forceNew); });
 }
 
-// --------------------------------------------------------------------------------- LumeSlider
-LumeSlider::LumeSlider()
+// --------------------------------------------------------------------------------- typed values
+void setTypedValueRule (ValueSlider& slider, const juce::String& unit, std::function<double (double)> toValue)
 {
-    setColour (juce::Slider::rotarySliderFillColourId, col::accent);
-    setColour (juce::Slider::trackColourId, col::accent);
-    setWantsKeyboardFocus (false); // keys belong to the host
-}
-
-double LumeSlider::getValueFromText (const juce::String& text)
-{
-    const juce::String unit = typedUnit.isNotEmpty() ? typedUnit : getTextValueSuffix();
-    const auto typed = fmlume::text::parseValueText (text.toStdString(), unit.toStdString());
-    if (! typed.has_value()) return getValue(); // not a number: nothing changes
-    return typedToValue ? typedToValue (*typed) : *typed;
-}
-
-void LumeSlider::mouseDown (const juce::MouseEvent& e)
-{
-    if (e.mods.isPopupMenu())
-    {
-        juce::PopupMenu menu;
-        menu.addItem (1, "Reset to default", onReset != nullptr);
-        menu.addItem (2, "Type a value...");
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<LumeSlider> (this)] (int r) {
-            if (safe == nullptr || r == 0) return;
-            if (r == 1 && safe->onReset) safe->onReset();
-            else if (r == 2) safe->showTextBox();
-        });
-        return;
-    }
-    if (e.mods.isAltDown())
-    {
-        if (onReset) onReset();
-        return;
-    }
-    setMouseDragSensitivity (e.mods.isShiftDown() ? 1200 : 220);
-    juce::Slider::mouseDown (e);
-}
-
-void LumeSlider::mouseDrag (const juce::MouseEvent& e)
-{
-    if (e.mods.isPopupMenu() || e.mods.isAltDown()) return;
-    juce::Slider::mouseDrag (e);
-}
-
-void LumeSlider::mouseDoubleClick (const juce::MouseEvent&)
-{
-    if (onDoubleClick) onDoubleClick(); else showTextBox();
+    auto* s = &slider;
+    // The whole text as typed (Kit: before JUCE trims it or removes the suffix); nothing = the value stays (LEGACY-004)
+    slider.parseTypedText = [s, unit, convert = std::move (toValue)] (const juce::String& text) -> std::optional<double> {
+        const juce::String u = unit.isNotEmpty() ? unit : s->getTextValueSuffix();
+        const auto typed = fmlume::text::parseValueText (text.toStdString(), u.toStdString());
+        if (! typed.has_value()) return std::nullopt; // not a number: nothing changes
+        return convert ? convert (*typed) : *typed;
+    };
 }
 
 // --------------------------------------------------------------------------------- Knob
-Knob::Knob (const juce::String& text)
+Knob::Knob (const juce::String& text) : kit::Knob (text)
 {
-    slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 16);
-    slider.setDoubleClickReturnValue (false, 0.0);
-    addAndMakeVisible (slider);
-    caption.setText (text, juce::dontSendNotification);
-    caption.setJustificationType (juce::Justification::centred);
-    caption.setFont (font (12.0f));
-    caption.setColour (juce::Label::textColourId, col::textDim);
-    caption.setInterceptsMouseClicks (false, false);
-    caption.setMinimumHorizontalScale (0.7f);
-    addAndMakeVisible (caption);
-}
-
-void Knob::resized()
-{
-    auto r = getLocalBounds();
-    const int capH = large ? 20 : 15;
-    caption.setFont (font (large ? 15.0f : 12.0f, large));
-    caption.setBounds (r.removeFromTop (capH));
-    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, juce::jmin (r.getWidth(), 92), large ? 20 : 16);
-    slider.setBounds (r);
+    setTypedValueRule (slider);
 }
 
 // --------------------------------------------------------------------------------- HostKnob
@@ -105,13 +48,10 @@ HostKnob::HostKnob (FmlumeAudioProcessor& p, const juce::String& paramId, const 
     attachment = std::make_unique<juce::SliderParameterAttachment> (*param, slider);
     slider.textFromValueFunction = [this] (double v) { return param->getText (param->convertTo0to1 ((float) v), 16) + (param->getLabel().isNotEmpty() ? " " + param->getLabel() : juce::String()); };
     slider.updateText();
-    slider.typedUnit = param->getLabel();
-    slider.typedToValue = [this] (double v) { return (double) param->convertFrom0to1 (param->getValueForText (juce::String (v, 9))); }; // the parameter's own rule (percent, range)
-    slider.onReset = [this] {
-        param->beginChangeGesture();
-        param->setValueNotifyingHost (param->getDefaultValue());
-        param->endChangeGesture();
-    };
+    setTypedValueRule (slider, param->getLabel(), [this] (double v) {
+        return (double) param->convertFrom0to1 (param->getValueForText (juce::String (v, 9))); // the parameter's own rule (percent, range)
+    });
+    slider.onReset = [this] { setHostParam (*param, param->getDefaultValue()); };
     slider.setTooltip (param->getName (64) + " (host automatable)");
 }
 
@@ -122,11 +62,6 @@ ModelKnob::ModelKnob (Ctx& c, int paramCode, const juce::String& text) : Knob (t
     slider.setRange (0.0, 1.0, 0.0);
     slider.textFromValueFunction = [this] (double v) {
         return code < 0 ? juce::String() : juce::String (fmlume::formatParamValue (code, fmlume::fromNorm (fmlume::paramDesc (code), (float) v)));
-    };
-    slider.typedToValue = [this] (double v) {
-        if (code < 0) return slider.getValue();
-        const auto& d = fmlume::paramDesc (code);
-        return (double) fmlume::toNorm (d, (float) juce::jlimit ((double) d.min, (double) d.max, v)); // limited as a double: 1e300 is not a float
     };
     slider.onValueChange = [this] {
         if (updating || code < 0) return;
@@ -154,8 +89,12 @@ void ModelKnob::setCode (int paramCode)
     if (code >= 0)
     {
         const auto& d = fmlume::paramDesc (code);
-        slider.getProperties().set ("bipolar", d.min < 0.0f);
-        slider.typedUnit = d.unit;
+        kit::setBipolar (slider, d.min < 0.0f);
+        setTypedValueRule (slider, d.unit, [this] (double v) {
+            if (code < 0) return slider.getValue();
+            const auto& pd = fmlume::paramDesc (code);
+            return (double) fmlume::toNorm (pd, (float) juce::jlimit ((double) pd.min, (double) pd.max, v)); // limited as a double: 1e300 is not a float
+        });
         slider.setTooltip (juce::String (fmlume::paramDisplayName (code)) + "  [" + juce::String (fmlume::paramCodeToId (code)) + "]");
     }
     refresh();
@@ -184,145 +123,12 @@ HostToggle::HostToggle (FmlumeAudioProcessor& p, const juce::String& paramId, co
     }
 }
 
-// --------------------------------------------------------------------------------- wheel
-PerformanceWheel::PerformanceWheel (Kind k, const juce::String& labelText) : kind (k), label (labelText)
-{
-    setWantsKeyboardFocus (false);
-}
-
-juce::Rectangle<float> PerformanceWheel::track() const
-{
-    return getLocalBounds().toFloat().withTrimmedBottom ((float) labelHeight).reduced (5.0f, 4.0f);
-}
-
-void PerformanceWheel::setValue (float v)
-{
-    v = juce::jlimit (kind == Kind::pitchBend ? -1.0f : 0.0f, 1.0f, v);
-    if (juce::approximatelyEqual (v, value)) return;
-    value = v;
-    repaint();
-    if (onChange) onChange (value);
-}
-
-void PerformanceWheel::setDisplayValue (float v)
-{
-    if (isMouseButtonDown()) return;
-    v = juce::jlimit (kind == Kind::pitchBend ? -1.0f : 0.0f, 1.0f, v);
-    if (juce::approximatelyEqual (v, value)) return;
-    value = v;
-    repaint();
-}
-
-void PerformanceWheel::paint (juce::Graphics& g)
-{
-    const auto area = track();
-    const bool bend = kind == Kind::pitchBend;
-    const auto colour = bend ? col::accent : col::violet;
-
-    g.setColour (col::bg.darker (0.4f));
-    g.fillRoundedRectangle (area, 5.0f);
-    g.setColour (col::outline);
-    g.drawRoundedRectangle (area.reduced (0.5f), 5.0f, 1.0f);
-
-    const float thumbHeight = 14.0f;
-    const float travel = area.getHeight() - thumbHeight - 4.0f;
-    const float position = bend ? 0.5f * (value + 1.0f) : value;
-    const float thumbY = area.getBottom() - 2.0f - thumbHeight - position * travel;
-
-    // fill from the zero position to the thumb
-    const float zeroY = area.getBottom() - 2.0f - thumbHeight * 0.5f - (bend ? 0.5f : 0.0f) * travel;
-    const float thumbCentre = thumbY + thumbHeight * 0.5f;
-    g.setColour (colour.withAlpha (0.35f));
-    g.fillRoundedRectangle ({ area.getX() + 3.0f, juce::jmin (zeroY, thumbCentre), area.getWidth() - 6.0f, std::abs (zeroY - thumbCentre) }, 2.0f);
-    if (bend)
-    {
-        g.setColour (col::textDim.withAlpha (0.5f));
-        g.fillRect (juce::Rectangle<float> (area.getX() + 2.0f, zeroY - 0.5f, area.getWidth() - 4.0f, 1.0f));
-    }
-
-    // thumb with three grooves
-    const juce::Rectangle<float> thumb (area.getX() + 2.0f, thumbY, area.getWidth() - 4.0f, thumbHeight);
-    g.setColour (col::panelHi.brighter (isMouseButtonDown() ? 0.35f : 0.15f));
-    g.fillRoundedRectangle (thumb, 3.0f);
-    g.setColour (colour);
-    g.fillRect (juce::Rectangle<float> (thumb.getX() + 3.0f, thumb.getCentreY() - 1.0f, thumb.getWidth() - 6.0f, 2.0f));
-    g.setColour (col::bg.withAlpha (0.6f));
-    g.fillRect (juce::Rectangle<float> (thumb.getX() + 3.0f, thumb.getY() + 3.0f, thumb.getWidth() - 6.0f, 1.0f));
-    g.fillRect (juce::Rectangle<float> (thumb.getX() + 3.0f, thumb.getBottom() - 4.0f, thumb.getWidth() - 6.0f, 1.0f));
-
-    g.setColour (col::textDim);
-    g.setFont (font (9.5f, true));
-    g.drawText (label, getLocalBounds().removeFromBottom (labelHeight), juce::Justification::centred);
-}
-
-void PerformanceWheel::mouseDown (const juce::MouseEvent&) { valueAtDown = value; repaint(); }
-
-void PerformanceWheel::mouseDrag (const juce::MouseEvent& e)
-{
-    // relative drag: the full track height covers the full range
-    const float travel = juce::jmax (1.0f, track().getHeight() - 18.0f);
-    setValue (valueAtDown - (float) e.getDistanceFromDragStartY() / travel * (kind == Kind::pitchBend ? 2.0f : 1.0f));
-}
-
-void PerformanceWheel::mouseUp (const juce::MouseEvent&)
-{
-    if (kind == Kind::pitchBend) setValue (0.0f); // spring back to the centre
-    repaint();
-}
-
-void PerformanceWheel::mouseDoubleClick (const juce::MouseEvent&) { setValue (0.0f); }
-
 void layoutKnobRow (juce::Rectangle<int> row, const std::vector<juce::Component*>& items, int maxSize, int pad)
 {
     if (items.empty()) return;
     const int w = row.getWidth() / (int) items.size();
     for (auto* item : items)
         item->setBounds (row.removeFromLeft (w).withSizeKeepingCentre (juce::jmin (w - pad, maxSize), juce::jmin (row.getHeight(), maxSize)));
-}
-
-namespace
-{
-const juce::Identifier focusSinkProperty { "fmlumeFocusSink" };
-const juce::Identifier focusReleaseProperty { "fmlumeReleasesFocus" };
-}
-
-void markAsFocusSink (juce::Component& component)
-{
-    component.getProperties().set (focusSinkProperty, true);
-    component.setWantsKeyboardFocus (true);
-}
-
-bool isFocusSink (const juce::Component& component) { return component.getProperties().contains (focusSinkProperty); }
-
-bool mayHoldKeyboardFocus (const juce::Component& component)
-{
-    if (isFocusSink (component)) return true;
-    // a text field or something inside one (knob value entry and editable combos are TextEditors too)
-    for (const auto* c = &component; c != nullptr; c = c->getParentComponent())
-        if (dynamic_cast<const juce::TextEditor*> (c) != nullptr) return true;
-    return false;
-}
-
-void releaseKeysAfterTextEntry (juce::Component& root)
-{
-    if (auto* editor = dynamic_cast<juce::TextEditor*> (&root))
-    {
-        if (! editor->getProperties().contains (focusReleaseProperty))
-        {
-            editor->getProperties().set (focusReleaseProperty, true);
-            const juce::Component::SafePointer<juce::TextEditor> safe (editor);
-            const auto thenRelease = [safe] (std::function<void()> existing) {
-                return [safe, handler = std::move (existing)] {
-                    if (handler != nullptr) handler();
-                    if (safe != nullptr) safe->giveAwayKeyboardFocus();
-                };
-            };
-            editor->onEscapeKey = thenRelease (editor->onEscapeKey);
-            if (! editor->isMultiLine()) editor->onReturnKey = thenRelease (editor->onReturnKey); // Return is a line break in multi-line fields
-        }
-        return; // nothing inside a text field is touched
-    }
-    for (auto* child : root.getChildren()) releaseKeysAfterTextEntry (*child);
 }
 
 void styleCombo (juce::ComboBox& c, const juce::StringArray& items, const juce::String& tooltip)
