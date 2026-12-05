@@ -116,7 +116,7 @@ expect pass "core only (no plug-in), auto-copy OFF" \
 PACKAGE=(-DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DFMLUME_DISTRIBUTION_BUILD=ON -DFMLUME_DEV_BUILD=OFF -DFMLUME_COPY_PLUGIN=OFF -DFMLUME_BUILD_TESTS=OFF)
 EXTRA_SET=1
 EXTRA=("${DIST_ARGS[@]}")
-SAYS="the pinned SDK 0.1.0" expect pass "distribution build as scripts/package.sh (the pinned SDK, verified)" "${PACKAGE[@]}"
+SAYS="the pinned SDK 0.5.0" expect pass "distribution build as scripts/package.sh (the pinned SDK, verified)" "${PACKAGE[@]}"
 EXTRA=("${DIST_ARGS[@]}" "-DFETCHCONTENT_SOURCE_DIR_CHEEBOWAUDIOKIT=$OVERRIDE")
 SAYS="does not accept the local CheebowAudioKit" expect stop "distribution build with a local CheebowAudioKit" "${PACKAGE[@]}"
 EXTRA=("${DIST_ARGS[@]}")

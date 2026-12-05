@@ -7,6 +7,7 @@
 #include "Presets/PresetSerializer.h"
 #include "Presets/SafeFile.h"
 #include "Presets/SafeFileFaults.h"
+#include <cheebow/audio/SafeFile.h>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -336,6 +337,36 @@ FM_TEST ("files", "Kit: without the folder lock, a new file on a disk without ex
     CHECK (! fs::exists (t.file ("f.txt")));
     faults.reset();
     CHECK (temporaries (t.path) == 0);
+}
+
+// SDK 0.5.0 (Kit K-3): the Kit itself now allows its reserved-name fallback only to a thread that holds the
+// FolderLock of a folder containing the file (the parent or one above it). FMLUME asks for the fallback only when
+// this thread holds the lock of the file's own folder, which is stricter, so FMLUME's own check stays
+// (docs/DECISIONS.md). Here: a lock over a folder above is enough for the Kit, but FMLUME still refuses.
+FM_TEST ("files", "Kit K-3: the Kit accepts the lock of a folder above the file; FMLUME keeps its own rule (the file's own folder only)")
+{
+    TempDir t ("k3");
+    auto& faults = files::fileFaults();
+    fs::create_directories (t.file ("sub"));
+    files::FolderLock top (t.path, "The folder");
+    CHECK (top.held);
+    CHECK (cheebow::audio::files::thisThreadHoldsFolderLockOver (t.file ("sub/f.txt"))); // the Kit alone would accept it
+    bool otherThread = true;
+    std::thread ([&] { otherThread = cheebow::audio::files::thisThreadHoldsFolderLockOver (t.file ("g.txt")); }).join();
+    CHECK (! otherThread);
+    faults.noExclusiveRename = true;
+    faults.noHardLinks = true;
+    const auto refused = files::writeFile (t.file ("sub/f.txt"), "x", files::PublishMode::asNew);
+    CHECK (refused.status == files::Status::failed);
+    CHECK (refused.message.find ("cannot create a file without the risk of replacing another one") != std::string::npos);
+    CHECK (! fs::exists (t.file ("sub/f.txt")));
+    // in the locked folder itself both agree: the reserved-name fallback works, as in 0.1.1
+    CHECK (files::writeFile (t.file ("g.txt"), "x", files::PublishMode::asNew).ok());
+    CHECK (slurp (t.file ("g.txt")) == "x");
+    CHECK (files::writeFile (t.file ("g.txt"), "y", files::PublishMode::asNew).status == files::Status::targetExists);
+    faults.reset();
+    CHECK (temporaries (t.path) == 0);
+    CHECK (temporaries (t.file ("sub")) == 0);
 }
 
 FM_TEST ("files", "Kit: the bytes written are exactly the bytes given (text and binary); temporary files start with .fmlume-")
