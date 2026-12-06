@@ -3,6 +3,8 @@
 // A text is a number only when all of it is one number: "loud" is not 0 and "12abc34" is neither
 // 1234 nor 12. The caller keeps its current value when nothing is returned. The decimal point is
 // always '.', whatever locale the host set for the process. No JUCE dependency (LEGACY-004).
+// Since Kit stage 6F-4 (docs/DECISIONS.md D-072) these call CheebowAudioKit's strict number parsing
+// (cheebow::audio::strict, the Kit's default Policy), which has the same rules; the declarations and their meaning are unchanged.
 #pragma once
 #include <optional>
 #include <string_view>

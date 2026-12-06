@@ -217,8 +217,11 @@ target_link_libraries(FMLUMECore PUBLIC CheebowAudioKit::core)
 # The same library with the file-writing test hooks (Presets/SafeFileFaults.h, and the Kit's SafeFile
 # compiled with CHEEBOW_AUDIO_FILE_FAULTS=1). Only the test programs link it; the plug-in, fmlume-qa and
 # the tools link FMLUMECore, which has no hooks (CTest fmlume_no_file_faults).
+# It does not link CheebowAudioKit::core (whose SafeFile has no hooks), so the Kit's strict number parsing, which
+# Source/Core/NumberText.cpp calls (Kit stage 6F-4, D-072), is compiled into it as well.
 if(FMLUME_BUILD_TESTS)
-    add_library(FMLUMECoreFaults STATIC EXCLUDE_FROM_ALL ${FMLUME_CORE_SOURCES} ${CHEEBOW_CORE_SAFEFILE_SOURCES})
+    add_library(FMLUMECoreFaults STATIC EXCLUDE_FROM_ALL ${FMLUME_CORE_SOURCES} ${CHEEBOW_CORE_SAFEFILE_SOURCES}
+        "${cheebowaudiokit_SOURCE_DIR}/core/src/StrictNumberText.cpp")
     target_include_directories(FMLUMECoreFaults PUBLIC Source
         "${cheebowaudiokit_SOURCE_DIR}/core/include" "${cheebowaudiokit_SOURCE_DIR}/testing/core/include")
     target_compile_definitions(FMLUMECoreFaults PUBLIC FMLUME_VERSION_STRING="${PROJECT_VERSION}" FMLUME_FILE_FAULTS=1 CHEEBOW_AUDIO_FILE_FAULTS=1)
