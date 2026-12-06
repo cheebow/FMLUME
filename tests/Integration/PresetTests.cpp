@@ -4,6 +4,10 @@
 #include "Core/Templates.h"
 #include "Presets/PresetManager.h"
 #include "Presets/PresetSerializer.h"
+#include <chrono>
+#include <clocale>
+#include <set>
+#include <thread>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -516,6 +520,89 @@ FM_TEST ("integration", "JSON parser enforces resource limits and is locale inde
     CHECK (j.find ("a")->items[0].number == 0.5);
     CHECK (j.dump (0).find (',') != std::string::npos);
     CHECK (j.dump (0).find ("0.5") != std::string::npos);
+}
+
+FM_TEST ("integration", "JSON: many keys are checked for duplicates quickly, strings come out as well-formed UTF-8, numbers ignore the locale (6F-9)")
+{
+    Json j;
+    std::string err;
+    // duplicate keys are refused wherever they are: among the first few keys (compared one by one) and beyond (hash set)
+    for (const int keys : { 2, 15, 16, 17, 18, 300, 2047 })
+        for (const int repeated : { 0, keys / 2, keys - 1 })
+        {
+            std::string text = "{";
+            for (int i = 0; i < keys; ++i) text += (i ? ",\"k" : "\"k") + std::to_string (i) + "\":" + std::to_string (i);
+            CHECK (Json::parse (text + "}", j, &err));
+            CHECK ((int) j.members.size() == keys && j.members.front().first == "k0" && j.members.back().first == "k" + std::to_string (keys - 1)); // order kept
+            CHECK (! Json::parse (text + ",\"k" + std::to_string (repeated) + "\":0}", j, &err));
+            CHECK (err.find ("duplicate object key") != std::string::npos);
+        }
+    // the worst case inside the limits (thousands of keys in each of many objects) is parsed in well under a second
+    {
+        std::string one = "{";
+        for (int i = 0; i < 2048; ++i) one += (i ? ",\"a-long-common-prefix-" : "\"a-long-common-prefix-") + std::to_string (i) + "\":0";
+        one += "}";
+        std::string text = "[";
+        for (int i = 0; i < 97; ++i) text += (i ? "," : "") + one;
+        const auto started = std::chrono::steady_clock::now();
+        CHECK (Json::parse (text + "]", j, &err));
+        CHECK (std::chrono::duration<double> (std::chrono::steady_clock::now() - started).count() < 1.0);
+    }
+    // well-formed UTF-8 is kept byte for byte, written directly or as escapes
+    CHECK (Json::parse ("[\"\xc3\xa9 \xe3\x81\x82 \xf0\x9f\x98\x80\", \"\\u00e9 \\u3042 \\ud83d\\ude00\"]", j, &err));
+    CHECK (j.items[0].string == "\xc3\xa9 \xe3\x81\x82 \xf0\x9f\x98\x80" && j.items[1].string == j.items[0].string);
+    // bytes that are not UTF-8 (a damaged file) do not reach the rest of the program: each becomes U+FFFD, and the file still loads
+    const std::pair<const char*, const char*> damaged[] = {
+        { "\"a\x80z\"", "a\xef\xbf\xbdz" },                     // a continuation byte alone
+        { "\"a\xc3\"", "a\xef\xbf\xbd" },                       // a sequence cut short
+        { "\"\xc0\xaf\"", "\xef\xbf\xbd\xef\xbf\xbd" },         // an overlong form
+        { "\"\xed\xa0\x80\"", "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd" }, // a surrogate
+        { "\"\xf4\x90\x80\x80\"", "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd" }, // above U+10FFFF
+        { "\"ok \xe3\x81\x82 \xff end\"", "ok \xe3\x81\x82 \xef\xbf\xbd end" } };
+    for (const auto& [text, expected] : damaged)
+    {
+        CHECK (Json::parse (text, j, &err));
+        CHECK (j.string == expected);
+        Json again;
+        CHECK (Json::parse (j.dump(), again, &err) && again.string == j.string); // and what is written is read back the same
+    }
+    CHECK (Json::parse ("{\"k\xff\": 1}", j, &err) && j.members.front().first == "k\xef\xbf\xbd");
+    CHECK (! Json::parse ("{\"k\xff\": 1, \"k\xfe\": 2}", j, &err)); // two damaged keys that come out the same: a duplicate
+    CHECK (! Json::parse ("[1, \xff]", j, &err));                     // outside a string it was never JSON
+    // numbers: the same bits whatever the process locale is, read and written with '.'
+    const auto numbersAre = [&] {
+        bool same = Json::parse ("[0.1, -12.75, 1e-2, 1.7976931348623157e308, 4.9406564584124654e-324, 1e-400, 9007199254740993]", j, &err);
+        same = same && j.items[0].number == 0.1 && j.items[1].number == -12.75 && j.items[2].number == 0.01 && j.items[3].number == 1.7976931348623157e308
+               && j.items[4].number == 4.9406564584124654e-324 && j.items[5].number == 0.0 && j.items[6].number == 9007199254740992.0;
+        same = same && ! Json::parse ("1e309", j, &err) && ! Json::parse ("1,5", j, &err);
+        same = same && Json (0.5).dump() == "0.5" && Json (1.0e-7).dump() == "9.9999999999999995e-08" && Json (0.1f).dump() == "0.100000001";
+        return same;
+    };
+    CHECK (numbersAre());
+    const std::string before = std::setlocale (LC_ALL, nullptr);
+    if (std::setlocale (LC_ALL, "de_DE.UTF-8") != nullptr)
+    {
+        CHECK (std::string (std::localeconv()->decimal_point) == ",");
+        CHECK (numbersAre());
+    }
+    std::setlocale (LC_ALL, before.c_str());
+}
+
+FM_TEST ("integration", "Patch ids: made from several threads at once, all different (6F-9)")
+{
+    std::vector<std::vector<std::string>> made (8);
+    std::vector<std::thread> threads;
+    for (auto& mine : made)
+        threads.emplace_back ([&mine] { for (int i = 0; i < 2000; ++i) mine.push_back (makePatchId()); });
+    for (auto& t : threads) t.join();
+    std::set<std::string> all;
+    for (const auto& mine : made)
+        for (const auto& id : mine)
+        {
+            CHECK (id.size() == 36 && id[14] == '4');
+            all.insert (id);
+        }
+    CHECK (all.size() == 8u * 2000u);
 }
 
 FM_TEST ("integration", "Preset loader: oversized metadata is dropped, out-of-range numbers are refused")

@@ -3,6 +3,11 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
+#include <unordered_set>
+#if defined(__APPLE__)
+ #include <xlocale.h>
+#endif
 
 namespace fmlume
 {
@@ -36,8 +41,18 @@ bool Json::remove (const std::string& key)
 
 namespace
 {
-// strtod honours the process locale. The token is already known to be JSON-shaped ('.' as the
-// decimal point), so when the locale uses another separator the token is re-spelled for it.
+// The value of a token that is already known to be JSON-shaped ('.' as the decimal point): the correctly
+// rounded double, an infinity for a number that is too large (the caller refuses it) and zero or a
+// subnormal for one that is too small.
+#if defined(__APPLE__)
+// Read in the "C" locale, whatever the process locale is and whoever changes it meanwhile (a host may,
+// on another thread): strtod_l does not look at the global locale.
+double parseDoubleC (const std::string& token)
+{
+    return ::strtod_l (token.c_str(), nullptr, LC_C_LOCALE);
+}
+#else
+// strtod honours the process locale: when it uses another separator the token is re-spelled for it.
 double parseDoubleC (std::string token)
 {
     char* end = nullptr;
@@ -52,6 +67,52 @@ double parseDoubleC (std::string token)
     }
     return v;
 }
+#endif
+
+// The length (1..4) of the well-formed UTF-8 sequence at s[i], or 0: no overlong forms, no surrogates,
+// nothing above U+10FFFF (Unicode, table 3-7).
+size_t utf8SequenceLength (const std::string& s, size_t i)
+{
+    const auto at = [&] (size_t k) { return k < s.size() ? (unsigned char) s[k] : (unsigned char) 0; };
+    const auto tail = [&] (size_t k) { return (at (k) & 0xC0) == 0x80; };
+    const unsigned char c = at (i);
+    if (c < 0x80) return 1;
+    if (c >= 0xC2 && c <= 0xDF) return tail (i + 1) ? 2 : 0;
+    if (c >= 0xE0 && c <= 0xEF)
+    {
+        const unsigned char lo = c == 0xE0 ? 0xA0 : 0x80, hi = c == 0xED ? 0x9F : 0xBF;
+        return at (i + 1) >= lo && at (i + 1) <= hi && tail (i + 2) ? 3 : 0;
+    }
+    if (c >= 0xF0 && c <= 0xF4)
+    {
+        const unsigned char lo = c == 0xF0 ? 0x90 : 0x80, hi = c == 0xF4 ? 0x8F : 0xBF;
+        return at (i + 1) >= lo && at (i + 1) <= hi && tail (i + 2) && tail (i + 3) ? 4 : 0;
+    }
+    return 0;
+}
+
+// A string as the rest of the program may rely on it: well-formed UTF-8. Every byte that is not part of a
+// well-formed sequence becomes U+FFFD; a well-formed string is returned as it is. The file is not refused
+// for it: a name with a damaged character must not cost the sound, or the project, that carries it.
+void makeWellFormedUtf8 (std::string& text)
+{
+    size_t i = 0;
+    while (i < text.size())
+    {
+        const size_t n = utf8SequenceLength (text, i);
+        if (n == 0) break;
+        i += n;
+    }
+    if (i == text.size()) return;
+    std::string fixed (text, 0, i);
+    while (i < text.size())
+    {
+        const size_t n = utf8SequenceLength (text, i);
+        if (n == 0) { fixed += "\xEF\xBF\xBD"; ++i; }
+        else { fixed.append (text, i, n); i += n; }
+    }
+    text = std::move (fixed);
+}
 } // namespace
 
 namespace
@@ -63,7 +124,7 @@ struct Parser
     std::string error;
     static constexpr int kMaxDepth = 64;
     // Resource limits: a preset has a few thousand values. These keep a hostile file from
-    // exhausting memory or stalling the duplicate-key check (which is linear per member).
+    // exhausting memory. (The duplicate-key check is a hash set for objects with many keys.)
     static constexpr size_t kMaxNodes = 200000, kMaxMembers = 2048;
     size_t nodes = 0;
 
@@ -96,11 +157,17 @@ struct Parser
         if (pos >= s.size() || s[pos] != '"') return fail ("expected string");
         ++pos;
         out.clear();
+        bool plainAscii = true; // escapes only ever add well-formed UTF-8
         while (pos < s.size())
         {
             const unsigned char c = (unsigned char) s[pos++];
-            if (c == '"') return true;
+            if (c == '"')
+            {
+                if (! plainAscii) makeWellFormedUtf8 (out);
+                return true;
+            }
             if (c < 0x20) return fail ("control character in string");
+            plainAscii = plainAscii && c < 0x80;
             if (c != '\\') { out.push_back ((char) c); continue; }
             if (pos >= s.size()) break;
             const char e = s[pos++];
@@ -190,6 +257,11 @@ struct Parser
             out = Json::object();
             skipWs();
             if (pos < s.size() && s[pos] == '}') { ++pos; return true; }
+            // Duplicate keys are refused. A few keys are compared one by one; from kHashedFrom keys on, the
+            // keys seen so far are kept in a set, so that an object with thousands of keys costs thousands
+            // of look-ups, not millions of comparisons (a hostile file could stall the message thread).
+            static constexpr size_t kHashedFrom = 16;
+            std::unordered_set<std::string> seen;
             for (;;)
             {
                 skipWs();
@@ -201,7 +273,16 @@ struct Parser
                 Json v;
                 if (! parseValue (v, depth + 1)) return false;
                 if (out.members.size() >= kMaxMembers) return fail ("too many keys in one object");
-                if (out.find (key) != nullptr) return fail ("duplicate object key");
+                if (out.members.size() < kHashedFrom)
+                {
+                    if (out.find (key) != nullptr) return fail ("duplicate object key");
+                }
+                else
+                {
+                    if (seen.empty())
+                        for (const auto& m : out.members) seen.insert (m.first);
+                    if (! seen.insert (key).second) return fail ("duplicate object key");
+                }
                 out.members.emplace_back (std::move (key), std::move (v));
                 skipWs();
                 if (pos < s.size() && s[pos] == ',') { ++pos; continue; }
@@ -276,10 +357,16 @@ void dumpValue (const Json& j, int indent, int level, std::string& out)
         {
             char buf[40];
             if (! std::isfinite (j.number)) { out += "null"; break; }
+           #if defined(__APPLE__)
+            // Written in the "C" locale, whatever the process locale is (a host may have set a comma-decimal one)
+            if (j.number == std::floor (j.number) && std::fabs (j.number) < 1.0e15) ::snprintf_l (buf, sizeof (buf), LC_C_LOCALE, "%.0f", j.number);
+            else ::snprintf_l (buf, sizeof (buf), LC_C_LOCALE, j.isFloat ? "%.9g" : "%.17g", j.number);
+           #else
             if (j.number == std::floor (j.number) && std::fabs (j.number) < 1.0e15) std::snprintf (buf, sizeof (buf), "%.0f", j.number);
             else std::snprintf (buf, sizeof (buf), j.isFloat ? "%.9g" : "%.17g", j.number);
             // snprintf follows the process locale (a host may have set a comma-decimal one); JSON needs '.'.
             for (char* c = buf; *c != 0; ++c) if (*c == ',') *c = '.';
+           #endif
             out += buf;
             break;
         }

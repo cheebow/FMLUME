@@ -35,7 +35,9 @@ public:
 
     // Returns false and fills `error` ("line L: message") on malformed input.
     // Refuses inputs over kMaxJsonBytes, more than 200k values, more than 2048 keys per object
-    // or nesting deeper than 64 (resource limits against hostile files).
+    // or nesting deeper than 64 (resource limits against hostile files). Duplicate keys are refused.
+    // Strings come out as well-formed UTF-8: bytes that are not (a damaged file) become U+FFFD.
+    // Numbers are read and written in the "C" locale, whatever the process locale is.
     static constexpr size_t kMaxJsonBytes = 8u * 1024u * 1024u;
     static bool parse (const std::string& text, Json& out, std::string* error = nullptr);
     std::string dump (int indent = 2) const;

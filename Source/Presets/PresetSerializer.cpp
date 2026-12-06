@@ -1,4 +1,5 @@
 #include "Presets/PresetSerializer.h"
+#include <mutex>
 #include <iterator>
 #include "Core/Params.h"
 #include "Core/PatchCompiler.h"
@@ -910,6 +911,9 @@ uint64_t patchChecksum (const PatchData& d)
 
 std::string makePatchId()
 {
+    // Called on the message thread and wherever the host restores state: one generator, one caller at a time
+    static std::mutex rngMutex;
+    const std::lock_guard<std::mutex> lock (rngMutex);
     static std::mt19937_64 rng { std::random_device {}() ^ (uint64_t) std::chrono::steady_clock::now().time_since_epoch().count() };
     const uint64_t a = rng(), b = rng();
     char buf[40];

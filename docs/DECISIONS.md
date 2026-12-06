@@ -552,3 +552,13 @@
 - `Source/Plugin/PluginProcessor.cpp` の `StrictFloatParameter`・`StrictIntParameter` は、Kit の `CheckedFloatParameter`・`CheckedIntParameter` の別名にした。Kit の型は、値でない文字列に今の正規化値をそのまま返す（これまでと同じ）。
 - FMLUME の規則は、渡す関数（`floatFromText`・`intFromText`）に残した: 数値と単位の解析（`fmlume::text::parseValueText`）、% の倍率（0.01）、double のまま範囲に収めてから float にすること、整数の小数の切り捨て。
 - ID・順序・範囲・既定値・versionHint・通知、状態とプリセットの形式、DSP、版（0.1.1）は変えない。検証は `../CheebowAudioKit/docs/COMMONIZATION_6F_6_SUMMARY.md`。
+
+## D-074 JSON の解析器の安全性の改善と、CI を速くする先行対応（Kit 段階 6F-9、Kit D-067、2026-12-06）
+- **重複キーの検査**: キーが 16 個を超えるオブジェクトでは、見たキーを集合で持つ。拒否の規則（重複は拒否）、キーの順序、上限（2,048 個、200,000 値、深さ 64、8 MiB）は同じ。上限いっぱいの入力の解析が約 330 ms から約 43 ms に。
+- **UTF-8（意図した変更）**: 文字列の中の、正しい UTF-8 でないバイトを U+FFFD に置き換える（ファイルは拒否しない。名前の 1 文字が壊れただけで、音色やプロジェクトの状態を読めなくしない）。正しい UTF-8 の文字列は 1 バイトも変わらない。置き換えの結果、同じキーになったものは重複として拒否する。
+- **数値**: `strtod_l`・`snprintf_l` の "C" ロケールで読み書きする（プロセスのロケールを見ない。ホストが別のスレッドでロケールを変えても影響を受けない）。丸め、あふれの拒否、アンダーフローの受け付け（0 または非正規化数）、指数表記、書き出す桁は同じ。
+- **`\u0000`**: 変えない（受け付ける）。既存のファイルにはないが、拒否すると読めなくなるデータがないとは確かめられない。害は名前が途中で切れて見えるだけ。
+- **`makePatchId`**: 乱数の生成器を mutex で守る（ホストが状態を書き出すスレッドと、メッセージスレッドから呼ばれうる）。ID の形は同じ。
+- 全 Factory 152、テストの fixture、スキーマ（186 ファイル）と、作った入力 約 4 万件で、移行前と解析の結果（数値はビット、文字列はバイト）が一致。違うのは正しい UTF-8 でない文字列だけ。状態とプリセットの形式、音色、DSP、版（0.1.1）は変えない。
+- **CI**（別のコミット）: ccache、生成器を Unix Makefiles に（`scripts/package.sh` と同じ）、同じ枝の古い実行の取り消し、リポジトリー内の pull request の二重の実行の防止、`docs/`（`USER_GUIDE.md` を除く）と最上位の Markdown だけの変更ではビルドしない。SDK の固定の検証、自動コピー OFF の確認、`fmlume_no_file_faults` はそのまま。
+- 検証は `../CheebowAudioKit/docs/COMMONIZATION_6F_9_FMLUME_REPORT.md`。
