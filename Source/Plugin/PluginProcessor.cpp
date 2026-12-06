@@ -2,6 +2,7 @@
 #include <limits>
 #include "Plugin/PluginEditor.h"
 #include "Core/NumberText.h"
+#include <cheebow/audio/plugin/CheckedParameter.h>
 #include "Core/Templates.h"
 #include "Presets/PresetSerializer.h"
 #if FMLUME_HAS_FACTORY_DATA
@@ -19,34 +20,32 @@ using Layout = juce::AudioProcessorValueTreeState::ParameterLayout;
 // parameter keeps exactly the value it has. JUCE's default (String::getFloatValue) reads "abc" as 0
 // and "12abc" as 12, and "nan" as a value that then spreads into the engine (LEGACY-004).
 // Valid numbers give the same result as before: out-of-range values go to the end of the range.
-struct StrictFloatParameter final : public juce::AudioParameterFloat
-{
-    StrictFloatParameter (const juce::ParameterID& id, const juce::String& name, juce::NormalisableRange<float> r, float def,
-                          const juce::AudioParameterFloatAttributes& attributes, float typedScale)
-        : juce::AudioParameterFloat (id, name, r, def, attributes), scale (typedScale) {}
-    float getValueForText (const juce::String& text) const override
-    {
-        const auto typed = fmlume::text::parseValueText (text.toStdString(), getLabel().toStdString());
-        if (! typed.has_value()) return static_cast<const juce::AudioProcessorParameter&> (*this).getValue(); // exactly the current value
-        const auto& r = getNormalisableRange();
-        // limited as a double first: a typed 1e300 is a valid double but not a float
-        return convertTo0to1 ((float) juce::jlimit ((double) r.start, (double) r.end, *typed * (double) scale));
-    }
-    const float scale; // typed number -> plain value (0.01 for the parameters shown in percent)
-};
+// The parameter types are the Kit's (cheebow/audio/plugin/CheckedParameter.h, SDK 0.9.0): text that the rules below do not
+// take gives exactly the current normalised value. The rules (number and unit, scale, limits, truncation) are FMLUME's.
+using StrictFloatParameter = cheebow::audio::plugin::CheckedFloatParameter;
+using StrictIntParameter = cheebow::audio::plugin::CheckedIntParameter;
 
-struct StrictIntParameter final : public juce::AudioParameterInt
+// scale: typed number -> plain value (0.01 for the parameters shown in percent)
+cheebow::audio::plugin::ValueFromText floatFromText (float scale)
 {
-    using juce::AudioParameterInt::AudioParameterInt;
-    float getValueForText (const juce::String& text) const override
+    return [scale] (const juce::RangedAudioParameter& p, const juce::String& text) -> std::optional<float>
     {
-        const auto typed = fmlume::text::parseValueText (text.toStdString(), getLabel().toStdString());
-        if (! typed.has_value()) return static_cast<const juce::AudioProcessorParameter&> (*this).getValue(); // exactly the current value
-        const auto r = getRange();
-        // decimals are cut off, as String::getIntValue did
-        return convertTo0to1 ((float) juce::jlimit ((double) r.getStart(), (double) r.getEnd(), std::trunc (*typed)));
-    }
-};
+        const auto typed = fmlume::text::parseValueText (text.toStdString(), p.getLabel().toStdString());
+        if (! typed.has_value()) return std::nullopt;
+        const auto& r = p.getNormalisableRange();
+        // limited as a double first: a typed 1e300 is a valid double but not a float
+        return (float) juce::jlimit ((double) r.start, (double) r.end, *typed * (double) scale);
+    };
+}
+
+std::optional<float> intFromText (const juce::RangedAudioParameter& p, const juce::String& text)
+{
+    const auto typed = fmlume::text::parseValueText (text.toStdString(), p.getLabel().toStdString());
+    if (! typed.has_value()) return std::nullopt;
+    const auto& r = p.getNormalisableRange();
+    // decimals are cut off, as String::getIntValue did
+    return (float) juce::jlimit ((double) r.start, (double) r.end, std::trunc (*typed));
+}
 
 // centre: when inside (lo, hi), the value that sits in the middle of the control's travel.
 std::unique_ptr<juce::AudioParameterFloat> floatParam (const char* id, const char* name, float lo, float hi, float def, const char* unit, int decimals = 2,
@@ -57,14 +56,14 @@ std::unique_ptr<juce::AudioParameterFloat> floatParam (const char* id, const cha
                     .withStringFromValueFunction ([decimals] (float v, int) { return juce::String (v, decimals); });
     juce::NormalisableRange<float> range (lo, hi);
     if (centre > lo && centre < hi) range.setSkewForCentre (centre);
-    return std::make_unique<StrictFloatParameter> (juce::ParameterID { id, 1 }, name, range, def, attr, 1.0f);
+    return std::make_unique<StrictFloatParameter> (floatFromText (1.0f), juce::ParameterID { id, 1 }, name, range, def, attr);
 }
 std::unique_ptr<juce::AudioParameterFloat> percentParam (const char* id, const juce::String& name, float def)
 {
     auto attr = juce::AudioParameterFloatAttributes()
                     .withLabel ("%")
                     .withStringFromValueFunction ([] (float v, int) { return juce::String (v * 100.0f, 1); });
-    return std::make_unique<StrictFloatParameter> (juce::ParameterID { id, 1 }, name, juce::NormalisableRange<float> (0.0f, 1.0f), def, attr, 0.01f);
+    return std::make_unique<StrictFloatParameter> (floatFromText (0.01f), juce::ParameterID { id, 1 }, name, juce::NormalisableRange<float> (0.0f, 1.0f), def, attr);
 }
 
 // A host value that is not finite (a host may set one directly) would stay in the engine's
@@ -78,8 +77,8 @@ Layout FmlumeAudioProcessor::createLayout()
     // SPEC §13: these ids are permanent. Never remove or reuse one after a release.
     l.add (floatParam ("master.gainDb", "Master Gain", -60.0f, 12.0f, 0.0f, "dB", 1, 0.0f) /* 0 dB in the middle, as in POLYBRISK */);
     l.add (floatParam ("master.pan", "Master Pan", -1.0f, 1.0f, 0.0f, "", 2));
-    l.add (std::make_unique<StrictIntParameter> (juce::ParameterID { "master.polyphony", 1 }, "Polyphony", 1, 32, 16));
-    l.add (std::make_unique<StrictIntParameter> (juce::ParameterID { "master.unison", 1 }, "Unison Voices", 1, 8, 1));
+    l.add (std::make_unique<StrictIntParameter> (intFromText, juce::ParameterID { "master.polyphony", 1 }, "Polyphony", 1, 32, 16));
+    l.add (std::make_unique<StrictIntParameter> (intFromText, juce::ParameterID { "master.unison", 1 }, "Unison Voices", 1, 8, 1));
     l.add (floatParam ("master.detune", "Unison Detune", 0.0f, 50.0f, 10.0f, "ct", 1));
     l.add (floatParam ("master.spread", "Stereo Spread", 0.0f, 100.0f, 50.0f, "%", 0));
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "master.quality", 1 }, "Quality",

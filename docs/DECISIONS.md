@@ -546,3 +546,9 @@
 - **数値の解析（2 段目、`1f7bf91`）**: `fmlume::text` の `parseDecimal`・`parseDecimalFloat`・`parseValueText` は、Kit の `cheebow::audio::strict` の同じ名前の関数を既定の Policy で呼ぶだけ。宣言・規則・精度は変えない（Kit の strict は FMLUME の実装から作り、ビット一致を確かめてある。Kit K-8）。テスト用の `FMLUMECoreFaults` は `CheebowAudioKit::core`（注入口のない SafeFile）をリンクしないので、Kit の `StrictNumberText.cpp` を直接コンパイルする。
 - **`fmlume-uisnap --check-edited`（3 段目、`6ac5e94`。N-6）**: 期待値を D-060 に合わせた。編集済みの状態を保存して復元すると編集済み、未編集なら未編集。印は保存した `edited` から来て、ホストの値の比較からは付かない（同じ状態を `edited:false` にすると未編集）。期待値を変える前に、Kit の作業用のプローブで実験して確かめた。製品の動作は変えていない。
 - 版（0.1.1）、識別子、パラメーター、状態とプリセットの形式、音色、DSP、FM のアルゴリズム、Sound Explorer、Sound Morphing、マクロ、FX、JSON の解析器は変えない。リリース、署名、公証、インストールはしない。検証は `../CheebowAudioKit/docs/COMMONIZATION_6F_4_FMLUME_REPORT.md`。
+
+## D-073 値でない文字列で今の値を返すパラメーターの型を Kit のものに（Kit 段階 6F-6、Kit D-063、2026-12-06）
+- SDK 0.8.0 → 0.9.0（`5044901`、元の Kit `2217e0a`。差は `plugin/CheckedParameter.h` と `CheebowAudioKit::juce_parameters` の追加だけ）。
+- `Source/Plugin/PluginProcessor.cpp` の `StrictFloatParameter`・`StrictIntParameter` は、Kit の `CheckedFloatParameter`・`CheckedIntParameter` の別名にした。Kit の型は、値でない文字列に今の正規化値をそのまま返す（これまでと同じ）。
+- FMLUME の規則は、渡す関数（`floatFromText`・`intFromText`）に残した: 数値と単位の解析（`fmlume::text::parseValueText`）、% の倍率（0.01）、double のまま範囲に収めてから float にすること、整数の小数の切り捨て。
+- ID・順序・範囲・既定値・versionHint・通知、状態とプリセットの形式、DSP、版（0.1.1）は変えない。検証は `../CheebowAudioKit/docs/COMMONIZATION_6F_6_SUMMARY.md`。
