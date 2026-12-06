@@ -16,10 +16,8 @@ on:
       - "!docs/**"
       - "!*.md"
       - "docs/USER_GUIDE.md"
-# least privilege: the job reads the repository, and the list of earlier runs of this workflow
 permissions:
   contents: read
-  actions: read
 
 # A newer push to the same branch replaces the run of the older commit
 concurrency:
@@ -31,32 +29,19 @@ jobs:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-latest
     steps:
-      # The same commit, already built and tested by this workflow (its branch was pushed first, then merged
-      # fast-forward): not built a second time. A run started again by hand always builds.
-      - name: Was this commit already verified?
-        id: verified
-        if: github.event_name == 'push' && github.run_attempt == 1
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" --jq '.total_count' || echo 0)
-          echo "successful runs of build.yml for $GITHUB_SHA: $count"
-          if [ "$count" -ge 1 ] 2>/dev/null; then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v7
-        if: steps.verified.outputs.skip != 'true'
         with:
           submodules: recursive
       - name: User guide page is up to date
-        if: steps.verified.outputs.skip != 'true'
         run: python3 scripts/build_guide.py --check
       # Compiler cache. ccache decides per file from the compiler itself (its content), the options and the
       # preprocessed source, so the key below only chooses which cache to start from: the same system, the
       # same compiler and the same build settings. Sources are always fetched and verified anew (JUCE is a
       # submodule, the CheebowAudioKit SDK is fetched at its pinned commit and checked by CMake).
-      # Without ccache the build is simply not cached.
+      # Without ccache the build is simply not cached. A branch can start from its own cache and from the
+      # cache of the default branch, so the run on main is kept: it is what makes the next branch fast.
       - name: Compiler cache (ccache)
         id: ccache
-        if: steps.verified.outputs.skip != 'true'
         run: |
           brew install ccache || true
           if command -v ccache > /dev/null; then
@@ -68,7 +53,7 @@ jobs:
           fi
           echo "toolchain=$( (sw_vers; xcodebuild -version; clang --version; cmake --version) | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
-        if: steps.verified.outputs.skip != 'true' && steps.ccache.outputs.available == 'true'
+        if: steps.ccache.outputs.available == 'true'
         with:
           path: ${{ runner.temp }}/ccache
           key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ steps.ccache.outputs.toolchain }}-release-${{ hashFiles('CMakeLists.txt', '.gitmodules', '.github/workflows/build.yml') }}-${{ github.sha }}
@@ -78,17 +63,14 @@ jobs:
       # The same generator and settings as the release build (scripts/package.sh). Each option is an argument
       # of its own, and the cache is checked before anything is built (CLAUDE.md)
       - name: Configure (auto-copy OFF)
-        if: steps.verified.outputs.skip != 'true'
         run: |
           cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DFMLUME_COPY_PLUGIN=OFF -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF
           grep -x 'FMLUME_COPY_PLUGIN:BOOL=OFF' build/CMakeCache.txt
           ! grep -qx 'JUCE_COPY_PLUGIN_AFTER_BUILD:BOOL=ON' build/CMakeCache.txt
       - name: Build
-        if: steps.verified.outputs.skip != 'true'
         run: cmake --build build --parallel "$(sysctl -n hw.logicalcpu)"
       - name: Compiler cache statistics
-        if: steps.verified.outputs.skip != 'true' && steps.ccache.outputs.available == 'true'
+        if: steps.ccache.outputs.available == 'true'
         run: ccache --show-stats
       - name: Test
-        if: steps.verified.outputs.skip != 'true'
         run: ctest --test-dir build --output-on-failure
