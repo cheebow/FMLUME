@@ -540,3 +540,9 @@
 - 音声・状態・ホストから見えるパラメーターは、PluginLab と `fmlume-qa` で、SDK の更新と UI の移行のそれぞれの前後でビット一致を確かめた。
 - `tests/Plugin/UiKitTests.cpp` を足した。ダイアログを開くテストは子プロセス（`FMLUMEPluginTests --ui-dialogs-child`）で動かし、実時間処理のテストのヒープの計測と混ぜない。
 - 版（0.1.1）、識別子、パラメーター、状態とプリセットの形式、音色、DSP は変えない。リリース、署名、公証、インストールはしない。詳細は `../CheebowAudioKit/docs/COMMONIZATION_6E_2_FMLUME_REPORT.md`。
+
+## D-072 SDK 0.8.0、数値の解析を Kit の strict の上に、`--check-edited` の期待値（Kit 段階 6F-4、Kit D-061、2026-12-06）
+- **SDK の更新（1 段目、コミット `3341602`）**: SDK 0.6.0 から 0.8.0（`8bfd0c8`、元の Kit `f9443ec`）へ。**意図した動作の変更**: 無効な値の欄（Kit の `ValueSlider`）は、ダブルクリック・Option クリック・右クリックで何もしない（入力欄もメニューも開かない。`juce::Slider` と同じ。SDK 0.7.0 の修正）。FMLUME で無効になるのは、接続を選んでいないときの接続の深さ（Operators）と、マクロの割り当ての空の行の Amount（Filter & Mod）。それ以外の SDK の変更（`Interaction::rightClickDrags` は既定で無効、`PerformanceWheel` の色は設定しなければ同じ、`StrictNumberText` の追加）は FMLUME の動作を変えない。テスト（`uikit`）を足した。
+- **数値の解析（2 段目、`1f7bf91`）**: `fmlume::text` の `parseDecimal`・`parseDecimalFloat`・`parseValueText` は、Kit の `cheebow::audio::strict` の同じ名前の関数を既定の Policy で呼ぶだけ。宣言・規則・精度は変えない（Kit の strict は FMLUME の実装から作り、ビット一致を確かめてある。Kit K-8）。テスト用の `FMLUMECoreFaults` は `CheebowAudioKit::core`（注入口のない SafeFile）をリンクしないので、Kit の `StrictNumberText.cpp` を直接コンパイルする。
+- **`fmlume-uisnap --check-edited`（3 段目、`6ac5e94`。N-6）**: 期待値を D-060 に合わせた。編集済みの状態を保存して復元すると編集済み、未編集なら未編集。印は保存した `edited` から来て、ホストの値の比較からは付かない（同じ状態を `edited:false` にすると未編集）。期待値を変える前に、Kit の作業用のプローブで実験して確かめた。製品の動作は変えていない。
+- 版（0.1.1）、識別子、パラメーター、状態とプリセットの形式、音色、DSP、FM のアルゴリズム、Sound Explorer、Sound Morphing、マクロ、FX、JSON の解析器は変えない。リリース、署名、公証、インストールはしない。検証は `../CheebowAudioKit/docs/COMMONIZATION_6F_4_FMLUME_REPORT.md`。

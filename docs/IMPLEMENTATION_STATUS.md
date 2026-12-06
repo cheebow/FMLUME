@@ -2,6 +2,10 @@
 
 最終更新: 2026-12-05 ／ 対象: Phase 0〜7、0.1.0 の公開後の品質改善（D-064 / D-065）、0.1.1 のリリース候補（D-066 / D-067。**未コミット**。DAW での確認、署名・公証、正式リリースは未実施）
 
+## CheebowAudioKit SDK 0.8.0 と厳密な数値の解析（2026-12-06、D-072）
+
+Kit の段階 6F-4。SDK を 0.6.0 → 0.8.0（`3341602`。無効な値の欄は操作で何もしない）、数値の解析を Kit の strict の上の薄い層に（`1f7bf91`）、`fmlume-uisnap --check-edited` の期待値を D-060 に（`6ac5e94`）。版（0.1.1）、識別子、パラメーター、形式、音色、DSP は変えていない。リリース、署名、公証、インストールはしていない。検証（移行前と移行後の数値の解析の直接比較、テスト arm64 / x86_64、PluginLab、`fmlume-qa`、画面、pluginval）は `../CheebowAudioKit/docs/COMMONIZATION_6F_4_FMLUME_REPORT.md`。
+
 ## CheebowAudioKit の共通 UI（2026-12-05、D-071）
 
 Kit の段階 6E-2。SDK を 0.1.0 → 0.5.0（コミット `3a488a7`、Core の変更の確認だけ）→ 0.6.0（`4fc25d3`、共通 UI）に上げ、`Source/UI/Common` を Kit の共通 UI の上の薄い層にした。版（0.1.1）、識別子、パラメーター、形式、音色、DSP は変えていない。リリース、署名、公証、インストールはしていない。詳細は `../CheebowAudioKit/docs/COMMONIZATION_6E_2_FMLUME_REPORT.md`。
