@@ -911,7 +911,8 @@ uint64_t patchChecksum (const PatchData& d)
 
 std::string makePatchId()
 {
-    // Called on the message thread and wherever the host restores state: one generator, one caller at a time
+    // One generator for every instance in the process. Today every caller is a user action (new sound, save,
+    // export); the lock keeps it right whichever thread a later caller, or a host, uses
     static std::mutex rngMutex;
     const std::lock_guard<std::mutex> lock (rngMutex);
     static std::mt19937_64 rng { std::random_device {}() ^ (uint64_t) std::chrono::steady_clock::now().time_since_epoch().count() };
