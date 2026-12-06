@@ -165,6 +165,8 @@ struct SnapshotApp final : public juce::JUCEApplication
         }
         // "--check-edited <dir>": the "*" beside the preset name follows the host parameters a preset
         // stores (macros, ...), through the real processor and editor. Writes the header before / after.
+        // A project keeps the mark (D-060): an edited sound saved and restored is still edited, from the bit the
+        // state stores ("edited"), not from comparing host values; an unedited one stays unedited (Kit stage 6F-4).
         if (tokens.size() >= 1 && tokens[0] == "--check-edited")
         {
             // pictures of the header only when a folder is named (nothing goes to the current directory by default)
@@ -201,15 +203,40 @@ struct SnapshotApp final : public juce::JUCEApplication
             expect (false, "master gain moved (session setting, not in the preset)");
             setNorm ("fx.quick.space", 0.93f);
             expect (true, "quick FX Space moved");
-            juce::MemoryBlock state;
-            processor->getStateInformation (state);
-            processor->setStateInformation (state.getData(), (int) state.getSize());
-            pump();
-            expect (false, "project state saved and restored");
+            // the state as a host saves it, and the JSON in it (the same as a .fmlume file, plus "host" and "edited")
+            const auto saved = [&] { juce::MemoryBlock b; processor->getStateInformation (b); return b; };
+            const auto jsonIn = [] (const juce::MemoryBlock& b) { return juce::ValueTree::readFromData (b.getData(), b.getSize()).getProperty ("json").toString(); };
+            const auto withJson = [] (const juce::String& json) {
+                juce::ValueTree tree ("FMLUME_STATE");
+                tree.setProperty ("version", 1, nullptr);
+                tree.setProperty ("json", json, nullptr);
+                juce::MemoryBlock b;
+                { juce::MemoryOutputStream stream (b, false); tree.writeToStream (stream); }
+                return b;
+            };
+            const auto restore = [&] (const juce::MemoryBlock& b) { processor->setStateInformation (b.getData(), (int) b.getSize()); pump(); };
+            const auto check = [&] (bool ok, const char* what) {
+                std::printf ("%s %s\n", ok ? "ok     " : "PROBLEM", what);
+                if (! ok) ++problems;
+            };
+            const auto edited = saved();
+            const auto editedJson = jsonIn (edited);
+            check (editedJson.contains ("\"edited\":true") && ! editedJson.contains ("\"edited\":false"), "the saved project state says edited");
+            restore (edited);
+            expect (true, "project state saved and restored (an edited sound stays edited)");
+            // the mark comes from the stored bit: the same host values, saved as not edited, restore unedited
+            restore (withJson (editedJson.replace ("\"edited\":true", "\"edited\":false")));
+            expect (false, "the same state with edited:false restored (the host values alone do not mark it)");
             processor->stepPreset (1);
             pump();
             expect (false, "next preset loaded");
             if (header != nullptr && pictures) save (*header, out.getChildFile ("header_next.png"));
+            // control: an unedited sound saved and restored stays unedited
+            const auto clean = saved();
+            const auto cleanJson = jsonIn (clean);
+            check (cleanJson.contains ("\"edited\":false") && ! cleanJson.contains ("\"edited\":true"), "the saved project state says not edited");
+            restore (clean);
+            expect (false, "unedited project state saved and restored");
             ed.reset();
             processor.reset();
             setApplicationReturnValue (problems == 0 ? 0 : 1);
