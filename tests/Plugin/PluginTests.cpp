@@ -6,6 +6,7 @@
 #include "Core/Templates.h"
 #include "Presets/PresetSerializer.h"
 #include "Presets/SafeFileFaults.h"
+#include <CoreFoundation/CoreFoundation.h>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -829,6 +830,92 @@ FM_TEST ("numberinput", "Every value box of the editor: invalid text changes not
     CHECK (l.events.empty());
     CHECK (p.getModelVersion() == versionBefore);
     CHECK (stateOf (p) == stateBefore);
+    editor.reset();
+    p.removeListener (&l);
+}
+
+// Kit stage 6E-3 (SDK 0.7.0): a disabled value control does nothing. Before, a double-click opened its text box, Option-click
+// set the default and a right-click opened the menu, although JUCE's own slider ignores a disabled one. In FMLUME: the depth
+// of the connection while none is selected (Advanced > Operators) and the amount of the empty macro mapping row
+// (Advanced > Modulation). Kit stage 6F-4.
+FM_TEST ("uikit", "A disabled value control: double-click, Option-click and right-click change nothing, open nothing and tell nobody")
+{
+    FmlumeAudioProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    Listener l;
+    p.addListener (&l);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    auto* ed = dynamic_cast<FmlumeAudioProcessorEditor*> (editor.get());
+    CHECK (ed != nullptr);
+    if (ed == nullptr) return;
+    // show every page once: a page refreshes its rows (and disables the empty ones) when it is shown
+    const auto pump = [] { CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.1, false); };
+    ed->getHeader().viewSwitch.button (1).triggerClick();
+    pump();
+    std::vector<ui::ValueSlider*> sliders;
+    std::function<void (juce::Component&)> walk = [&] (juce::Component& c) {
+        if (auto* s = dynamic_cast<ui::ValueSlider*> (&c)) sliders.push_back (s);
+        if (auto* tabs = dynamic_cast<juce::TabbedComponent*> (&c))
+            for (int i = 0; i < tabs->getNumTabs(); ++i)
+            {
+                tabs->setCurrentTabIndex (i);
+                pump();
+            }
+        for (auto* child : c.getChildren()) walk (*child);
+    };
+    walk (*editor);
+    sliders.clear();
+    std::function<void (juce::Component&)> gather = [&] (juce::Component& c) {
+        if (auto* s = dynamic_cast<ui::ValueSlider*> (&c)) sliders.push_back (s);
+        if (auto* tabs = dynamic_cast<juce::TabbedComponent*> (&c))
+            for (int i = 0; i < tabs->getNumTabs(); ++i)
+                if (auto* content = tabs->getTabContentComponent (i)) if (content->getParentComponent() == nullptr) gather (*content);
+        for (auto* child : c.getChildren()) gather (*child);
+    };
+    gather (*editor);
+    const auto event = [] (juce::Slider& s, juce::ModifierKeys mods, int clicks) {
+        const auto at = s.getLocalBounds().toFloat().getCentre();
+        const auto now = juce::Time::getCurrentTime();
+        return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, mods, juce::MouseInputSource::defaultPressure,
+                                 juce::MouseInputSource::defaultOrientation, juce::MouseInputSource::defaultRotation,
+                                 juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY, &s, &s, now, at, now, clicks, false);
+    };
+    const auto editing = [] (juce::Slider& s) {
+        for (auto* c : s.getChildren())
+            if (auto* box = dynamic_cast<juce::Label*> (c); box != nullptr && box->getCurrentTextEditor() != nullptr) return true;
+        return false;
+    };
+    using MK = juce::ModifierKeys;
+    const uint32_t versionBefore = p.getModelVersion();
+    const auto stateBefore = stateOf (p);
+    int disabled = 0, depth = 0, amount = 0;
+    for (auto* s : sliders)
+    {
+        if (s->isEnabled()) continue;
+        ++disabled;
+        if (dynamic_cast<ui::ModelKnob*> (s->getParentComponent()) != nullptr) ++depth;   // a model knob without a parameter
+        if (dynamic_cast<ui::BoundSlider*> (s->getParentComponent()) != nullptr) ++amount; // a mapping row without a mapping
+        const double value = s->getValue();
+        s->mouseDown (event (*s, MK (MK::leftButtonModifier | MK::altModifier), 1)); // Option-click: the default value
+        s->mouseUp (event (*s, MK (MK::altModifier), 1));
+        s->mouseDown (event (*s, MK (MK::leftButtonModifier), 1));                  // double-click: the text box
+        s->mouseUp (event (*s, {}, 1));
+        s->mouseDown (event (*s, MK (MK::leftButtonModifier), 2));
+        s->mouseDoubleClick (event (*s, MK (MK::leftButtonModifier), 2));
+        s->mouseUp (event (*s, {}, 2));
+        CHECK (! editing (*s));
+        s->hideTextBox (true);
+        s->mouseDown (event (*s, MK (MK::rightButtonModifier), 1));                  // right-click: the menu
+        s->mouseUp (event (*s, {}, 1));
+        CHECK (! juce::PopupMenu::dismissAllActiveMenus());
+        CHECK (s->getValue() == value);
+    }
+    std::printf ("    disabled value controls: %d (connection depth %d, macro amount %d)\n", disabled, depth, amount);
+    CHECK (depth >= 1 && amount >= 1);
+    CHECK (l.events.empty());
+    CHECK (p.getModelVersion() == versionBefore);
+    CHECK (stateOf (p) == stateBefore);
+    CHECK (! p.isPresetDirty());
     editor.reset();
     p.removeListener (&l);
 }
