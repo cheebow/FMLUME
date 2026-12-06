@@ -18,62 +18,36 @@
 // The processor forwards addListener / removeListener to this object and registers only the relay
 // with JUCE (both functions are virtual in JUCE 9.0.6). Calls from threads that are not collecting
 // (ordinary edits, automation) pass straight through, as before.
+//
+// The frame is CheebowAudioKit's (cheebow/audio/plugin/HostNotifier.h, HostNotifierBase): the list of
+// the wrapper's listeners and its lock, the per-thread chain of Deferrals, handing a nested one's
+// calls to the enclosing one, and making each call in JUCE's order. What is FMLUME's own is the policy
+// in this class: which calls are collected (values and gestures; audioProcessorChanged passes straight
+// through), and what happens to the calls of an older replacement (above).
 #pragma once
-#include <juce_audio_processors/juce_audio_processors.h>
+#include <cheebow/audio/plugin/HostNotifier.h>
 #include <atomic>
 #include <cstdint>
 #include <vector>
 
-class HostNotifier final : public juce::AudioProcessorListener
+class HostNotifier final : public cheebow::audio::plugin::HostNotifierBase
 {
 public:
-    HostNotifier() = default;
-
-    void add (juce::AudioProcessorListener* listener);
-    void remove (juce::AudioProcessorListener* listener);
+    // Values and gestures are collected, audioProcessorChanged is not; of nested Deferrals of this
+    // relay on one thread, the outermost delivers.
+    HostNotifier() noexcept : HostNotifierBase (Collect { true, false }, Nesting::outermostDelivers) {}
 
     // While one of these is alive, parameter notifications raised on this thread are collected;
     // they are delivered when the outermost one on this thread goes away. Create it BEFORE taking
     // the model lock (in an enclosing scope), so that delivery happens after the lock is released.
-    class Deferral final
-    {
-    public:
-        explicit Deferral (HostNotifier& owner);
-        ~Deferral();
-
-    private:
-        friend class HostNotifier;
-        enum class Kind : uint8_t { gestureBegin, changed, gestureEnd };
-        struct Entry { juce::AudioProcessor* processor; int index; float value; Kind kind; };
-
-        HostNotifier& owner;
-        Deferral* previous = nullptr; // the enclosing one on this thread (any owner)
-        Deferral* outer = nullptr;    // the enclosing one of the same owner: it delivers
-        std::vector<Entry> pending;
-        uint64_t generation = 0;
-        bool hasGeneration = false;
-
-        JUCE_DECLARE_NON_COPYABLE (Deferral)
-    };
+    // (Deferral is HostNotifierBase::Deferral: `HostNotifier::Deferral notifications (hostNotifier);`)
 
     // Call inside the model lock, after the whole sound was replaced and its parameter values set.
     // Notifications collected for older replacements are not delivered any more.
     void soundReplaced() noexcept;
 
-    void audioProcessorParameterChanged (juce::AudioProcessor*, int parameterIndex, float newValue) override;
-    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override;
-    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int parameterIndex) override;
-    void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int parameterIndex) override;
-
 private:
-    juce::AudioProcessorListener* listenerAt (int index) const;
-    int numListeners() const;
-    Deferral* collecting() const noexcept;
-    void deliver (const Deferral::Entry&);
+    void flush (const std::vector<Call>& calls, bool hasGeneration, std::uint64_t generation) override;
 
-    mutable juce::CriticalSection listenerLock; // only while the list is touched, never during a call
-    juce::Array<juce::AudioProcessorListener*> listeners;
-    std::atomic<uint64_t> soundGeneration { 0 };
-
-    JUCE_DECLARE_NON_COPYABLE (HostNotifier)
+    std::atomic<std::uint64_t> soundGeneration { 0 };
 };

@@ -60,7 +60,9 @@ endif()
 # Safe file writing and the folder lock come from CheebowAudioKit's Core (no JUCE). The series UI (theme, look
 # and feel, knobs and sliders, header, wheels, focus, menus and dialogs) comes from the Kit's common UI,
 # CheebowAudioKit::juce_ui (stage 6E-2, docs/DECISIONS.md), built with FMLUME's own JUCE (external/JUCE): the Kit
-# checks that it is the pinned JUCE and does not fetch another one. CheebowAudioKit is developed in a private repository; what products build
+# checks that it is the pinned JUCE and does not fetch another one. The frame of the relay for what the plug-in
+# tells the host is CheebowAudioKit::juce_host (stage 6G-3, D-075; the policy stays in Source/Plugin/HostNotifier.h).
+# CheebowAudioKit is developed in a private repository; what products build
 # from is published as the CheebowAudioKit SDK, generated from it (one SDK commit = one export of one Kit
 # commit, recorded in the SDK's SDK-MANIFEST.json). FMLUME pins a full commit of the SDK.
 #   FMLUME_KIT_SDK_COMMIT    the SDK commit (a commit of the SDK repository)
@@ -74,9 +76,9 @@ endif()
 # Distribution (-DFMLUME_DISTRIBUTION_BUILD=ON, scripts/package.sh): no local override (also not one left in
 # the cache), no disconnected FetchContent, the release identity and no auto-copy; after fetching, the
 # source must be the pinned SDK commit with nothing changed, added or missing (SDK-MANIFEST.json).
-set(FMLUME_KIT_SDK_VERSION "0.9.0")
-set(FMLUME_KIT_SDK_COMMIT "504490110bf89799e389581d85df63c52476db35")
-set(FMLUME_KIT_SOURCE_COMMIT "2217e0a90a480fd74cb9d172bab0c5a123b23a9c")
+set(FMLUME_KIT_SDK_VERSION "0.11.0")
+set(FMLUME_KIT_SDK_COMMIT "f14bdfa9110244aa5ad7723ca2236e686ded6295")
+set(FMLUME_KIT_SOURCE_COMMIT "24d9741bedfaa1cc561954799add925c3c04f8ab")
 set(FMLUME_KIT_SDK_REPOSITORY "https://github.com/cheebow/CheebowAudioKit-SDK.git" CACHE STRING
     "Git URL of the CheebowAudioKit SDK (the pinned commit decides the content)")
 option(FMLUME_DISTRIBUTION_BUILD "Distribution build (scripts/package.sh): release identity, no auto-copy, the pinned SDK only" OFF)
@@ -285,7 +287,7 @@ if(FMLUME_BUILD_PLUGIN)
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_MODAL_LOOPS_PERMITTED=0)
     target_link_libraries(FMLUME
-        PRIVATE FMLUMECore CheebowAudioKit::juce_ui CheebowAudioKit::juce_parameters juce::juce_audio_utils
+        PRIVATE FMLUMECore CheebowAudioKit::juce_ui CheebowAudioKit::juce_parameters CheebowAudioKit::juce_host juce::juce_audio_utils
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
     if(TARGET FMLUMEFactoryData)
         target_link_libraries(FMLUME PRIVATE FMLUMEFactoryData)
@@ -297,7 +299,7 @@ if(FMLUME_BUILD_PLUGIN)
         target_sources(fmlume-uisnap PRIVATE tools/UiSnapshot/main.cpp ${FMLUME_PLUGIN_SOURCES})
         target_compile_definitions(fmlume-uisnap PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
             FMLUME_HAS_FACTORY_DATA=1)
-        target_link_libraries(fmlume-uisnap PRIVATE FMLUMECore FMLUMEFactoryData CheebowAudioKit::juce_ui CheebowAudioKit::juce_parameters juce::juce_audio_utils
+        target_link_libraries(fmlume-uisnap PRIVATE FMLUMECore FMLUMEFactoryData CheebowAudioKit::juce_ui CheebowAudioKit::juce_parameters CheebowAudioKit::juce_host juce::juce_audio_utils
             PUBLIC juce::juce_recommended_config_flags)
     endif()
 
@@ -314,9 +316,9 @@ if(FMLUME_BUILD_PLUGIN)
             target_compile_definitions(${tool} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=0
                 FMLUME_HAS_FACTORY_DATA=1 FMLUME_DEV_BUILD=1 FMLUME_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
         endforeach()
-        target_link_libraries(fmlume-qa PRIVATE FMLUMECore FMLUMEFactoryData CheebowAudioKit::juce_ui CheebowAudioKit::juce_parameters juce::juce_audio_utils
+        target_link_libraries(fmlume-qa PRIVATE FMLUMECore FMLUMEFactoryData CheebowAudioKit::juce_ui CheebowAudioKit::juce_parameters CheebowAudioKit::juce_host juce::juce_audio_utils
             PUBLIC juce::juce_recommended_config_flags)
-        target_link_libraries(FMLUMEPluginTests PRIVATE FMLUMECoreFaults FMLUMEFactoryData CheebowAudioKit::juce_ui CheebowAudioKit::juce_parameters juce::juce_audio_utils
+        target_link_libraries(FMLUMEPluginTests PRIVATE FMLUMECoreFaults FMLUMEFactoryData CheebowAudioKit::juce_ui CheebowAudioKit::juce_parameters CheebowAudioKit::juce_host juce::juce_audio_utils
             PUBLIC juce::juce_recommended_config_flags)
         add_test(NAME fmlume_plugin COMMAND FMLUMEPluginTests)
         # The plug-in and fmlume-qa have no file-writing test hooks (Presets/SafeFileFaults.h); the test program does.

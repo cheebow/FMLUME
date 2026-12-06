@@ -562,3 +562,10 @@
 - 全 Factory 152、テストの fixture、スキーマ（186 ファイル）と、作った入力 約 4 万件で、移行前と解析の結果（数値はビット、文字列はバイト）が一致。違うのは正しい UTF-8 でない文字列だけ。状態とプリセットの形式、音色、DSP、版（0.1.1）は変えない。
 - **CI**（別のコミット）: ccache、生成器を Unix Makefiles に（`scripts/package.sh` と同じ）、同じ枝の古い実行の取り消し（同じコミットの main での実行は残す。main のキャッシュが次の枝の出発点になる）、リポジトリー内の pull request の二重の実行の防止、`docs/`（`USER_GUIDE.md` を除く）と最上位の Markdown だけの変更ではビルドしない。SDK の固定の検証、自動コピー OFF の確認、`fmlume_no_file_faults` はそのまま。
 - 検証は `../CheebowAudioKit/docs/COMMONIZATION_6F_9_FMLUME_REPORT.md`。
+
+## D-075 ホストへの通知の中継の骨組みを Kit のものに（Kit 段階 6G-3、Kit D-071、2026-12-07）
+- SDK 0.9.0 → 0.11.0（`f14bdfa`、元の Kit `24d9741`。0.10.0 の `plugin/PresetRevision.h` は FMLUME では使わない。0.11.0 の差は `plugin/HostNotifier.h`・`HostNotifier.cpp` と `CheebowAudioKit::juce_host` の追加だけ）。
+- `Source/Plugin/HostNotifier.*` を、Kit の `cheebow::audio::plugin::HostNotifierBase` の派生クラスにした。Kit のものにしたのは骨組み: ラッパーのリスナーの一覧と専用のロック、スレッドごとの `Deferral` の連なり、内側の `Deferral` から外側への引き継ぎ、JUCE と同じ順で 1 つずつ渡すこと。
+- **FMLUME に残した方針**: 貯めるのは値とジェスチャー（`audioProcessorChanged` はその場で渡す）、最も外側の `Deferral` が渡す、`soundReplaced()` の世代が古くなったら残りを渡さないが、始めたジェスチャーは終える。POLYBRISK・SONOVEIL の方針とは違うままにした（意味の違う方針を 1 つにしない）。
+- `HostNotifier` の公開の形（`add`・`remove`、`Deferral (HostNotifier&)`、`soundReplaced()`）は同じで、`PluginProcessor` は変えていない。ホストへの通知の種類・順序・値・スレッド・タイミングは変えていない（移行前後の通知の列が一致）。パラメーター、状態とプリセットの形式、DSP、UI、版（0.1.1）は変えない。テストの期待値は変えていない。
+- 検証は `../CheebowAudioKit/docs/COMMONIZATION_6G_3_REPORT.md`。
