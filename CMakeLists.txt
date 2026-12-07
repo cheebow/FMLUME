@@ -18,7 +18,7 @@ set(CMAKE_XCODE_GENERATE_SCHEME OFF)
 
 option(FMLUME_BUILD_PLUGIN "Build the AU/VST3 plug-in (requires external/JUCE)" ON)
 option(FMLUME_BUILD_TESTS  "Build unit tests and tools" ON)
-option(FMLUME_COPY_PLUGIN  "Copy plug-ins to ~/Library/Audio/Plug-Ins after build" ON)
+option(FMLUME_COPY_PLUGIN  "Development builds only: copy the plug-ins to ~/Library/Audio/Plug-Ins after the build (the default is OFF)" OFF)
 # Development builds are a separate plug-in ("FMLUME Dev") with their own identifiers, so they sit
 # next to an installed release in the DAW and can never be mistaken for it or overwrite it.
 # Projects saved with the Dev plug-in do not open with the release one (different ids): the Dev
@@ -26,35 +26,10 @@ option(FMLUME_COPY_PLUGIN  "Copy plug-ins to ~/Library/Audio/Plug-Ins after buil
 option(FMLUME_DEV_BUILD "Build the development plug-in 'FMLUME Dev' (separate ids) instead of the release 'FMLUME'" ON)
 option(FMLUME_BUILD_UI_SNAPSHOT "Build the off-screen editor snapshot tool (development only)" OFF)
 
-# ---------------------------------------------------------------- configure-time guards
-# A build must never change the installed plug-ins by accident (CLAUDE.md "ビルドと検証", LEGACY-014).
-# These three checks stop the configuration before anything is generated. They are the last line of
-# defence: the checks of CMakeCache.txt described in CLAUDE.md are still required before a build.
-#
-# 1. The auto-copy switch must be exactly ON or OFF. When a shell passes several -D options as one
-#    string, the value becomes e.g. "OFF -DCMAKE_BUILD_TYPE=Release", which CMake treats as "true":
-#    the plug-ins would be copied to ~/Library/Audio/Plug-Ins although OFF was meant.
-if(NOT "${FMLUME_COPY_PLUGIN}" MATCHES "^(ON|OFF)$")
-    message(FATAL_ERROR "FMLUME_COPY_PLUGIN must be exactly ON or OFF, but is \"${FMLUME_COPY_PLUGIN}\". "
-                        "Pass each -D option as a separate argument (see CLAUDE.md).")
-endif()
-# 2. Several -D options in one string: the first option's value swallows the rest (e.g. CMAKE_BUILD_TYPE
-#    is "Release -DFMLUME_COPY_PLUGIN=OFF"). If FMLUME_COPY_PLUGIN is not the first one, check 1 passes
-#    and the auto-copy silently stays at its default (ON). So: no cache variable may contain
-#    "<space>-D<name>=" (also with a space after -D, which cmake accepts: "-D name=value").
-get_cmake_property(FMLUME_CACHE_VARIABLES CACHE_VARIABLES)
-foreach(FMLUME_CACHE_VARIABLE IN LISTS FMLUME_CACHE_VARIABLES)
-    if("${FMLUME_CACHE_VARIABLE} ${${FMLUME_CACHE_VARIABLE}}" MATCHES "[ \t]-D[ \t]*[A-Za-z_][A-Za-z0-9_]*(:[A-Za-z]+)?=")
-        message(FATAL_ERROR "Several -D options were passed as one string: \"${FMLUME_CACHE_VARIABLE}\" is "
-                            "\"${${FMLUME_CACHE_VARIABLE}}\". Pass each -D option as a separate argument (see CLAUDE.md). "
-                            "Nothing was configured; delete this build folder before trying again.")
-    endif()
-endforeach()
-# 3. The release identity is installed by the installer only (D-047): never auto-copied.
-if(FMLUME_BUILD_PLUGIN AND FMLUME_COPY_PLUGIN AND NOT FMLUME_DEV_BUILD)
-    message(FATAL_ERROR "FMLUME_COPY_PLUGIN=ON cannot be combined with FMLUME_DEV_BUILD=OFF: "
-                        "the release identity is installed only by the installer. Add -DFMLUME_COPY_PLUGIN=OFF.")
-endif()
+# A build must never change the installed plug-ins by accident (CLAUDE.md "ビルドと検証", LEGACY-014): the checks of
+# the auto-copy option (exactly ON / OFF, several -D options in one string, the release identity, distribution
+# builds, CI) are those of the series, in CheebowAudioKit-Shared (cheebow_product_check_copy, below). They stop the
+# configuration before anything is generated. The checks of CMakeCache.txt described in CLAUDE.md are still required.
 
 # ---------------------------------------------------------------- CheebowAudioKit SDK (Core and common UI)
 # Safe file writing and the folder lock come from CheebowAudioKit's Core (no JUCE). The series UI (theme, look
@@ -76,9 +51,9 @@ endif()
 # Distribution (-DFMLUME_DISTRIBUTION_BUILD=ON, scripts/package.sh): no local override (also not one left in
 # the cache), no disconnected FetchContent, the release identity and no auto-copy; after fetching, the
 # source must be the pinned SDK commit with nothing changed, added or missing (SDK-MANIFEST.json).
-set(FMLUME_KIT_SDK_VERSION "0.12.0")
-set(FMLUME_KIT_SDK_COMMIT "a079e6b310297a272a0cf00aefabd6bd023bca98")
-set(FMLUME_KIT_SOURCE_COMMIT "91c50cf1108eb14ae0668a98922f4a748d27cab7")
+set(FMLUME_KIT_SDK_VERSION "0.13.0")
+set(FMLUME_KIT_SDK_COMMIT "e2b208dc9d1d7857a54d88dcc471c0bee55d10cf")
+set(FMLUME_KIT_SOURCE_COMMIT "7da353c3c7123b994c9ae7714f6a701116761957")
 # The public repository was renamed from CheebowAudioKit-SDK to CheebowAudioKit-Shared (2026-12-07); the old URL
 # redirects, history, tags and commit SHAs are the same. The name inside SDK-MANIFEST.json ("CheebowAudioKit-SDK",
 # checked below) identifies the manifest and was not renamed.
@@ -86,17 +61,13 @@ set(FMLUME_KIT_SDK_REPOSITORY "https://github.com/cheebow/CheebowAudioKit-Shared
     "Git URL of the CheebowAudioKit SDK (the pinned commit decides the content)")
 option(FMLUME_DISTRIBUTION_BUILD "Distribution build (scripts/package.sh): release identity, no auto-copy, the pinned SDK only" OFF)
 
+# Before the shared library is fetched (so these cannot come from it): a distribution build does not use a local
+# CheebowAudioKit (also not one left in the cache) and does not skip the fetch of the pinned commit.
 set(_fmlume_kit_override "")
 if(DEFINED FETCHCONTENT_SOURCE_DIR_CHEEBOWAUDIOKIT AND NOT "${FETCHCONTENT_SOURCE_DIR_CHEEBOWAUDIOKIT}" STREQUAL "")
     set(_fmlume_kit_override "${FETCHCONTENT_SOURCE_DIR_CHEEBOWAUDIOKIT}")
 endif()
 if(FMLUME_DISTRIBUTION_BUILD)
-    if(FMLUME_DEV_BUILD)
-        message(FATAL_ERROR "FMLUME_DISTRIBUTION_BUILD=ON needs FMLUME_DEV_BUILD=OFF (the release identity)")
-    endif()
-    if(NOT FMLUME_COPY_PLUGIN STREQUAL "OFF")
-        message(FATAL_ERROR "FMLUME_DISTRIBUTION_BUILD=ON needs FMLUME_COPY_PLUGIN=OFF")
-    endif()
     if(NOT _fmlume_kit_override STREQUAL "")
         message(FATAL_ERROR "A distribution build does not accept the local CheebowAudioKit FETCHCONTENT_SOURCE_DIR_CHEEBOWAUDIOKIT="
                             "\"${_fmlume_kit_override}\" (possibly left in the CMake cache): it builds from the pinned SDK only. "
@@ -109,99 +80,53 @@ if(FMLUME_DISTRIBUTION_BUILD)
     endforeach()
 endif()
 
-# JUCE first: the Kit's common UI uses FMLUME's JUCE (external/JUCE, a submodule at JUCE 9.0.6) and verifies it.
+# ---------------------------------------------------------------------------
+# CheebowAudioKit-Shared: fetch, the build checks it brings (cmake/CheebowProductBuild.cmake), and the dependencies
+# ---------------------------------------------------------------------------
+# The shared library is fetched here and added further down, after JUCE (SOURCE_SUBDIR names a folder without a
+# CMakeLists.txt, so FetchContent_MakeAvailable fetches and does not add it): its checks run before anything else
+# is fetched or configured. The checks are the same for every product of the series:
+#   - the auto-copy of built plug-ins is OFF unless an explicit development build asks for it (never a
+#     distribution build, CI, or a build with -DCHEEBOW_FORBID_PLUGIN_COPY=ON); values that are not exactly
+#     ON / OFF, several -D options in one string and contradicting settings stop the configuration
+#   - the fetched library is the pinned export (SDK-MANIFEST.json), or it says what it is instead
+#   - the dependencies are the pinned ones
+include(FetchContent)
+FetchContent_Declare(CheebowAudioKit GIT_REPOSITORY "${FMLUME_KIT_SDK_REPOSITORY}" GIT_TAG "${FMLUME_KIT_SDK_COMMIT}" SOURCE_SUBDIR cmake)
+FetchContent_MakeAvailable(CheebowAudioKit)
+if(FMLUME_DISTRIBUTION_BUILD)
+    # Before any code of the fetched tree runs: it is the pinned commit, with nothing changed or added.
+    find_package(Git REQUIRED)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${cheebowaudiokit_SOURCE_DIR}" rev-parse HEAD
+                    OUTPUT_VARIABLE _fmlume_kit_head OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${cheebowaudiokit_SOURCE_DIR}" status --porcelain --untracked-files=all
+                    OUTPUT_VARIABLE _fmlume_kit_status OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(NOT _fmlume_kit_head STREQUAL FMLUME_KIT_SDK_COMMIT OR NOT _fmlume_kit_status STREQUAL "")
+        message(FATAL_ERROR "The CheebowAudioKit SDK in ${cheebowaudiokit_SOURCE_DIR} is not the pinned commit ${FMLUME_KIT_SDK_COMMIT}: "
+                            "it is at \"${_fmlume_kit_head}\", changed or added files: \"${_fmlume_kit_status}\"")
+    endif()
+endif()
+if(NOT EXISTS "${cheebowaudiokit_SOURCE_DIR}/cmake/CheebowProductBuild.cmake")
+    message(FATAL_ERROR "FMLUME needs CheebowAudioKit-Shared 0.13.0 or later (cmake/CheebowProductBuild.cmake), "
+                        "which ${cheebowaudiokit_SOURCE_DIR} does not have")
+endif()
+include("${cheebowaudiokit_SOURCE_DIR}/cmake/CheebowProductBuild.cmake")
+cheebow_product_check_copy(PREFIX FMLUME COPY_VARIABLE FMLUME_COPY_PLUGIN DEV_VARIABLE FMLUME_DEV_BUILD DISTRIBUTION_VARIABLE FMLUME_DISTRIBUTION_BUILD)
+cheebow_product_verify_shared(PREFIX FMLUME DISTRIBUTION_VARIABLE FMLUME_DISTRIBUTION_BUILD)
+
+# JUCE is a submodule (external/JUCE) at JUCE 9.0.6, the same commit as CheebowAudioKit and the other plug-ins of the
+# series. The checkout must be that commit, unchanged (after updating the submodule, update these two values too).
+set(FMLUME_JUCE_VERSION "9.0.6")
+set(FMLUME_JUCE_COMMIT "654bdbc7a9db0dae90849b44abe91f339e9f0768")
 if(FMLUME_BUILD_PLUGIN)
+    cheebow_product_verify_dependency(NAME JUCE SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE"
+                                      VERSION "${FMLUME_JUCE_VERSION}" COMMIT "${FMLUME_JUCE_COMMIT}")
     add_subdirectory(external/JUCE EXCLUDE_FROM_ALL)
 endif()
 # The common UI needs JUCE: only with the plug-in. Core-only builds (FMLUME_BUILD_PLUGIN=OFF) use only the Kit's Core.
+# The shared library itself: Core, and the parts built with this product's JUCE (added above).
 set(CHEEBOW_KIT_WITH_JUCE ${FMLUME_BUILD_PLUGIN} CACHE BOOL "FMLUME uses the Kit's Core, and its common UI with the plug-in" FORCE)
-include(FetchContent)
-FetchContent_Declare(CheebowAudioKit GIT_REPOSITORY "${FMLUME_KIT_SDK_REPOSITORY}" GIT_TAG "${FMLUME_KIT_SDK_COMMIT}" EXCLUDE_FROM_ALL)
-FetchContent_MakeAvailable(CheebowAudioKit)
-find_package(Git REQUIRED)
-
-# Is <dir> exactly the SDK export its SDK-MANIFEST.json describes, made from FMLUME_KIT_SOURCE_COMMIT?
-function(fmlume_check_sdk dir out_problem)
-    set(_problem "")
-    file(READ "${dir}/SDK-MANIFEST.json" _manifest)
-    string(JSON _name GET "${_manifest}" name)
-    string(JSON _version GET "${_manifest}" version)
-    string(JSON _source GET "${_manifest}" source commit)
-    if(NOT _name STREQUAL "CheebowAudioKit-SDK" OR NOT _version STREQUAL FMLUME_KIT_SDK_VERSION OR NOT _source STREQUAL FMLUME_KIT_SOURCE_COMMIT)
-        set(_problem "it is ${_name} ${_version} from ${_source}, not CheebowAudioKit-SDK ${FMLUME_KIT_SDK_VERSION} from ${FMLUME_KIT_SOURCE_COMMIT}")
-    endif()
-    set(_listed "SDK-MANIFEST.json")
-    string(JSON _count LENGTH "${_manifest}" files)
-    math(EXPR _last "${_count} - 1")
-    foreach(_i RANGE ${_last})
-        string(JSON _path GET "${_manifest}" files ${_i} path)
-        string(JSON _sha GET "${_manifest}" files ${_i} sha256)
-        list(APPEND _listed "${_path}")
-        if(NOT EXISTS "${dir}/${_path}")
-            string(APPEND _problem " ${_path} is missing;")
-        else()
-            file(SHA256 "${dir}/${_path}" _actual)
-            if(NOT _actual STREQUAL _sha)
-                string(APPEND _problem " ${_path} differs from SDK-MANIFEST.json;")
-            endif()
-        endif()
-    endforeach()
-    file(GLOB_RECURSE _present LIST_DIRECTORIES false RELATIVE "${dir}" "${dir}/*")
-    list(FILTER _present EXCLUDE REGEX "^\\.git/")
-    list(REMOVE_ITEM _present ".git")
-    list(REMOVE_ITEM _present ${_listed})
-    if(_present)
-        string(APPEND _problem " files that are not part of the SDK: ${_present};")
-    endif()
-    set(${out_problem} "${_problem}" PARENT_SCOPE)
-endfunction()
-
-set(_fmlume_kit_dir "${cheebowaudiokit_SOURCE_DIR}")
-execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${_fmlume_kit_dir}" rev-parse HEAD
-                OUTPUT_VARIABLE _fmlume_kit_head OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${_fmlume_kit_dir}" status --porcelain --untracked-files=all
-                OUTPUT_VARIABLE _fmlume_kit_status OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-if(EXISTS "${_fmlume_kit_dir}/SDK-MANIFEST.json")
-    fmlume_check_sdk("${_fmlume_kit_dir}" _fmlume_sdk_problem)
-    if(NOT _fmlume_kit_head STREQUAL FMLUME_KIT_SDK_COMMIT)
-        string(APPEND _fmlume_sdk_problem " the commit is ${_fmlume_kit_head}, not the pinned ${FMLUME_KIT_SDK_COMMIT};")
-    endif()
-    if(NOT _fmlume_kit_status STREQUAL "")
-        string(APPEND _fmlume_sdk_problem " it has uncommitted changes;")
-    endif()
-    if(_fmlume_sdk_problem STREQUAL "")
-        set(FMLUME_KIT_SOURCE_KIND "sdk")
-        message(STATUS "CheebowAudioKit: the pinned SDK ${FMLUME_KIT_SDK_VERSION} (${FMLUME_KIT_SDK_COMMIT}, from CheebowAudioKit ${FMLUME_KIT_SOURCE_COMMIT}), verified")
-    elseif(FMLUME_DISTRIBUTION_BUILD)
-        message(FATAL_ERROR "The CheebowAudioKit SDK in ${_fmlume_kit_dir} is not the pinned one:${_fmlume_sdk_problem}")
-    else()
-        set(FMLUME_KIT_SOURCE_KIND "other-sdk")
-        message(WARNING "CheebowAudioKit: ${_fmlume_kit_dir} is not the pinned SDK:${_fmlume_sdk_problem} (development only)")
-    endif()
-elseif(FMLUME_DISTRIBUTION_BUILD)
-    message(FATAL_ERROR "A distribution build needs the CheebowAudioKit SDK, but ${_fmlume_kit_dir} is not an SDK (no SDK-MANIFEST.json)")
-else()
-    # The development repository (local override): does it still have the pinned SDK's source?
-    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${_fmlume_kit_dir}" diff --quiet "${FMLUME_KIT_SOURCE_COMMIT}" --
-                            core testing/core juce cmake CMakeLists.txt sdk/template sdk/sdk.json
-                    RESULT_VARIABLE _fmlume_kit_differs ERROR_QUIET)
-    if(_fmlume_kit_differs EQUAL 0)
-        set(FMLUME_KIT_SOURCE_KIND "local-kit-matching")
-        message(STATUS "CheebowAudioKit: local development checkout ${_fmlume_kit_dir}; its core/, testing/core/, juce/, cmake/, sdk/template/, "
-                       "sdk/sdk.json and CMakeLists.txt are those of ${FMLUME_KIT_SOURCE_COMMIT}, the source of the pinned SDK ${FMLUME_KIT_SDK_VERSION}")
-    else()
-        set(FMLUME_KIT_SOURCE_KIND "local-kit-different")
-        message(WARNING "CheebowAudioKit: the local development checkout ${_fmlume_kit_dir} differs from ${FMLUME_KIT_SOURCE_COMMIT}, the "
-                        "source of the pinned SDK ${FMLUME_KIT_SDK_VERSION} (or does not have that commit). Fine while the Kit and FMLUME "
-                        "are changed together; distribution builds use the pinned SDK only. "
-                        "Compare: CheebowAudioKit/scripts/cheebow_sdk.py compare-local --sdk <SDK checkout>")
-    endif()
-endif()
-# Which CheebowAudioKit this build folder uses (read by people and scripts; not built into the binaries)
-file(WRITE "${CMAKE_BINARY_DIR}/fmlume-kit-source.txt"
-     "kind=${FMLUME_KIT_SOURCE_KIND}\npath=${_fmlume_kit_dir}\nhead=${_fmlume_kit_head}\n"
-     "pinnedSdkVersion=${FMLUME_KIT_SDK_VERSION}\npinnedSdkCommit=${FMLUME_KIT_SDK_COMMIT}\nsourceCommit=${FMLUME_KIT_SOURCE_COMMIT}\n"
-     "distribution=${FMLUME_DISTRIBUTION_BUILD}\n")
+add_subdirectory("${cheebowaudiokit_SOURCE_DIR}" "${cheebowaudiokit_BINARY_DIR}" EXCLUDE_FROM_ALL)
 
 # ---------------------------------------------------------------- FMLUMECore
 # Host-independent DSP / model / preset library. No JUCE dependency.
@@ -279,6 +204,8 @@ if(FMLUME_BUILD_PLUGIN)
         NEEDS_CURL FALSE
         ICON_BIG "${CMAKE_SOURCE_DIR}/assets/branding/icon-1024.png"
         COPY_PLUGIN_AFTER_BUILD ${FMLUME_COPY_PLUGIN})
+    # What JUCE will do agrees with FMLUME_COPY_PLUGIN (also for each format target)
+    cheebow_product_verify_copy_targets(FMLUME COPY_VARIABLE FMLUME_COPY_PLUGIN)
 
     file(GLOB_RECURSE FMLUME_PLUGIN_SOURCES CONFIGURE_DEPENDS
         Source/Plugin/*.cpp Source/Plugin/*.h Source/UI/*.cpp Source/UI/*.h)
@@ -289,10 +216,14 @@ if(FMLUME_BUILD_PLUGIN)
     target_compile_definitions(FMLUME PUBLIC
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_MODAL_LOOPS_PERMITTED=0)
+    # Linked into the plug-in as static libraries: their symbols are not exported from it (the plug-in exports only the
+    # entry points of its formats), so that two plug-ins in one host cannot share, or clash over, a copy (review S-1).
+    cheebow_hide_symbols(FMLUMECore)
     target_link_libraries(FMLUME
         PRIVATE FMLUMECore CheebowAudioKit::juce_ui CheebowAudioKit::juce_parameters CheebowAudioKit::juce_host juce::juce_audio_utils
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
     if(TARGET FMLUMEFactoryData)
+        cheebow_hide_symbols(FMLUMEFactoryData)
         target_link_libraries(FMLUME PRIVATE FMLUMEFactoryData)
         target_compile_definitions(FMLUME PRIVATE FMLUME_HAS_FACTORY_DATA=1)
     endif()

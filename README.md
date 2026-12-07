@@ -44,7 +44,7 @@ cmake --build build/out --parallel
 ctest --test-dir build/out --output-on-failure
 ```
 
-- `-DFMLUME_COPY_PLUGIN=OFF` は、ビルドしたプラグインを `~/Library/Audio/Plug-Ins` へ自動でコピーしないための指定です（付けないとコピーされます）。オプションは 1 つずつ別の引数で渡してください。
+- `-DFMLUME_COPY_PLUGIN=OFF` は、ビルドしたプラグインを `~/Library/Audio/Plug-Ins` へ自動でコピーしないための指定です（付けなくてもコピーしません。既定は OFF です。明示しておくと、前の構成が残ったビルドフォルダーでも OFF になります）。オプションは 1 つずつ別の引数で渡してください。
 - できるもの（`build/out/FMLUME_artefacts/Release/` の下）: `VST3/FMLUME Dev.vst3`、`AU/FMLUME Dev.component`、`Standalone/FMLUME Dev.app`。DAW で使うときは、VST3 と AU を自分で `~/Library/Audio/Plug-Ins/VST3`・`~/Library/Audio/Plug-Ins/Components` へコピーします。
 - 既定では、開発用の「FMLUME Dev」になります。製品版（インストーラーで入れるもの）とは名前も識別子も別で、DAW には別のプラグインとして並びます。
 
@@ -70,7 +70,7 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-通常のビルドは**開発用プラグイン「FMLUME Dev」**になります（製品版「FMLUME」とは別の識別子・別の名前。DAW には別々のプラグインとして並び、取り違えたり上書きしたりしません）。ビルド後、`~/Library/Audio/Plug-Ins/Components/FMLUME Dev.component` と `~/Library/Audio/Plug-Ins/VST3/FMLUME Dev.vst3` へコピーされます（無効化: `-DFMLUME_COPY_PLUGIN=OFF`）。
+通常のビルドは**開発用プラグイン「FMLUME Dev」**になります（製品版「FMLUME」とは別の識別子・別の名前。DAW には別々のプラグインとして並び、取り違えたり上書きしたりしません）。既定では、ビルドしたプラグインをどこへもコピーしません。構成に `-DFMLUME_COPY_PLUGIN=ON` を付けた開発用ビルドだけが、ビルド後に `~/Library/Audio/Plug-Ins/Components/FMLUME Dev.component` と `~/Library/Audio/Plug-Ins/VST3/FMLUME Dev.vst3` へコピーします。
 
 製品版としてビルドするとき:
 
@@ -79,7 +79,7 @@ cmake -S . -B build-release -G Xcode -DFMLUME_DEV_BUILD=OFF -DFMLUME_COPY_PLUGIN
 cmake --build build-release --config Release --parallel
 ```
 
-製品版の識別子では、ビルド後の自動コピーを切ります（`-DFMLUME_COPY_PLUGIN=OFF`。付けないと構成が止まります）。製品版を入れるのはインストーラーだけで、手元のビルドが `~/Library/Audio/Plug-Ins` に同じ名前・同じ識別子で並ばないようにするためです。オプションは 1 つずつ別の引数として渡してください（1 つの文字列にまとめると、構成が止まります）。検証用のビルドの手順は `CLAUDE.md` の「ビルドと検証」にあります。
+製品版の識別子では、ビルド後の自動コピーはできません（`-DFMLUME_COPY_PLUGIN=ON` との組み合わせは、構成が止まります）。製品版を入れるのはインストーラーだけで、手元のビルドが `~/Library/Audio/Plug-Ins` に同じ名前・同じ識別子で並ばないようにするためです。オプションは 1 つずつ別の引数として渡してください（1 つの文字列にまとめると、構成が止まります）。検証用のビルドの手順は `CLAUDE.md` の「ビルドと検証」にあります。
 
 | | 開発用（既定） | 製品版（`-DFMLUME_DEV_BUILD=OFF`） |
 |---|---|---|
