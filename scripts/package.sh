@@ -38,6 +38,7 @@ cmake -S "$ROOT" -B "$BUILD" -G "Unix Makefiles" \
       -DFMLUME_DISTRIBUTION_BUILD=ON \
       -DFMLUME_DEV_BUILD=OFF \
       -DFMLUME_COPY_PLUGIN=OFF \
+      -DCHEEBOW_FORBID_PLUGIN_COPY=ON \
       -DFMLUME_BUILD_TESTS=OFF > "$BUILD/configure.log" 2>&1 || { tail -30 "$BUILD/configure.log"; exit 1; }
 cmake --build "$BUILD" --target FMLUME_VST3 FMLUME_AU FMLUME_Standalone \
       --parallel "$(sysctl -n hw.ncpu)" > "$BUILD/build.log" 2>&1 || { grep -E "error" "$BUILD/build.log" | head -30; exit 1; }

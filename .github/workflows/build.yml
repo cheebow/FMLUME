@@ -64,9 +64,15 @@ jobs:
       # of its own, and the cache is checked before anything is built (CLAUDE.md)
       - name: Configure (auto-copy OFF)
         run: |
-          cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DFMLUME_COPY_PLUGIN=OFF -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF
+          args=(-G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DFMLUME_COPY_PLUGIN=OFF -DJUCE_COPY_PLUGIN_AFTER_BUILD=OFF -DCHEEBOW_FORBID_PLUGIN_COPY=ON)
+          cmake -S . -B build "${args[@]}"
+      - name: Check the configuration (auto-copy OFF, the pinned SDK)
+        run: |
           grep -x 'FMLUME_COPY_PLUGIN:BOOL=OFF' build/CMakeCache.txt
-          ! grep -qx 'JUCE_COPY_PLUGIN_AFTER_BUILD:BOOL=ON' build/CMakeCache.txt
+          if grep -qx 'JUCE_COPY_PLUGIN_AFTER_BUILD:BOOL=ON' build/CMakeCache.txt; then echo "JUCE_COPY_PLUGIN_AFTER_BUILD is ON"; exit 1; fi
+          if grep -rl -e 'copyDir.cmake' -e 'Audio/Plug-Ins' build --include='*.make' --include='Makefile'; then echo "a plug-in copy step was generated"; exit 1; fi
+          cat build/fmlume-kit-source.txt
+          grep -qx 'kind=sdk' build/fmlume-kit-source.txt
       - name: Build
         run: cmake --build build --parallel "$(sysctl -n hw.logicalcpu)"
       - name: Compiler cache statistics
@@ -74,3 +80,17 @@ jobs:
         run: ccache --show-stats
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+  # Configuration guards (scripts/test_cmake_guards.sh: wrong ways of passing the auto-copy option, what a
+  # distribution build accepts - the checks of the series), in parallel with the build and the tests. It only
+  # configures; nothing is built.
+  guards:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Configuration guards
+        run: scripts/test_cmake_guards.sh
