@@ -848,8 +848,11 @@ FM_TEST ("uikit", "A disabled value control: double-click, Option-click and righ
     auto* ed = dynamic_cast<FmlumeAudioProcessorEditor*> (editor.get());
     CHECK (ed != nullptr);
     if (ed == nullptr) return;
-    // show every page once: a page refreshes its rows (and disables the empty ones) when it is shown
-    const auto pump = [] { CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.1, false); };
+    // show every page once: a page refreshes its rows (and disables the empty ones) when it is shown. The refresh comes from the
+    // editor's timer, so one short wait is not always enough on a busy machine (a CI run saw no disabled mapping row): the
+    // pages are shown again, each for longer, until the rows this test is about are disabled (Kit stage 6H-1)
+    double wait = 0.1;
+    const auto pump = [&wait] { CFRunLoopRunInMode (kCFRunLoopDefaultMode, wait, false); };
     ed->getHeader().viewSwitch.button (1).triggerClick();
     pump();
     std::vector<ui::ValueSlider*> sliders;
@@ -863,8 +866,6 @@ FM_TEST ("uikit", "A disabled value control: double-click, Option-click and righ
             }
         for (auto* child : c.getChildren()) walk (*child);
     };
-    walk (*editor);
-    sliders.clear();
     std::function<void (juce::Component&)> gather = [&] (juce::Component& c) {
         if (auto* s = dynamic_cast<ui::ValueSlider*> (&c)) sliders.push_back (s);
         if (auto* tabs = dynamic_cast<juce::TabbedComponent*> (&c))
@@ -872,7 +873,24 @@ FM_TEST ("uikit", "A disabled value control: double-click, Option-click and righ
                 if (auto* content = tabs->getTabContentComponent (i)) if (content->getParentComponent() == nullptr) gather (*content);
         for (auto* child : c.getChildren()) gather (*child);
     };
-    gather (*editor);
+    const auto rowsAreDisabled = [&sliders] {
+        bool depthKnob = false, amountRow = false;
+        for (auto* s : sliders)
+            if (! s->isEnabled())
+            {
+                depthKnob = depthKnob || dynamic_cast<ui::ModelKnob*> (s->getParentComponent()) != nullptr;
+                amountRow = amountRow || dynamic_cast<ui::BoundSlider*> (s->getParentComponent()) != nullptr;
+            }
+        return depthKnob && amountRow;
+    };
+    for (int attempt = 0; attempt < 6; ++attempt, wait *= 2.0)
+    {
+        sliders.clear();
+        walk (*editor);
+        sliders.clear();
+        gather (*editor);
+        if (rowsAreDisabled()) break;
+    }
     const auto event = [] (juce::Slider& s, juce::ModifierKeys mods, int clicks) {
         const auto at = s.getLocalBounds().toFloat().getCentre();
         const auto now = juce::Time::getCurrentTime();
