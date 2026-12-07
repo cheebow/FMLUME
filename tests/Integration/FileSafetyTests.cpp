@@ -193,7 +193,7 @@ FM_TEST ("files", "SafeFile: the fallbacks for disks without exclusive rename or
     faults.noHardLinks = true;
     {
         const auto refused = files::writeFile (t.file ("unlocked.txt"), "x", files::PublishMode::asNew);
-        CHECK (refused.status == files::Status::failed);
+        CHECK (refused.status == files::Status::unsupported);
         CHECK (refused.message.find ("cannot create a file without the risk of replacing another one") != std::string::npos);
         CHECK (! fs::exists (t.file ("unlocked.txt")));
         CHECK (temporaries (t.path) == 0);

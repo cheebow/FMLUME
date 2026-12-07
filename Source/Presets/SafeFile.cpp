@@ -82,7 +82,7 @@ Result told (const kit::Result& r, const std::string& target, const std::string&
         case kit::Status::targetExists:  return { Status::targetExists, "a file with this name already exists: " + target };
         case kit::Status::targetChanged: return { Status::targetChanged, whenChanged };
         case kit::Status::unsupported:
-            return { Status::failed, "the file could not be saved to " + target + " (this disk cannot create a file without the risk of replacing another one)" };
+            return { Status::unsupported, "the file could not be saved to " + target + " (this disk cannot create a file without the risk of replacing another one)" };
         case kit::Status::lockTimeout:
         case kit::Status::lockUnsupported:
         case kit::Status::lockUnavailable:

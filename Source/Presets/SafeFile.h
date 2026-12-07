@@ -14,7 +14,8 @@
 //   - which new-file guarantee is used: a new file is created in one operation that can never replace
 //     anything (renamex_np RENAME_EXCL or link). Only while this thread holds the FolderLock of the
 //     target's folder may it fall back, on a disk that has neither (exFAT), to reserving the name with
-//     an empty file (Kit NewFileGuarantee::cooperative). Without the lock such a disk is refused.
+//     an empty file (Kit NewFileGuarantee::cooperative). Without the lock such a disk is refused
+//     (Status::unsupported); Export then takes the lock of the destination folder and tries again (D-079).
 //
 // Non-realtime: never call from the audio thread.
 #pragma once
@@ -42,6 +43,7 @@ enum class Status
     ok,
     targetExists,  // asked to create a new file, but the name is taken
     targetChanged, // the file to replace / delete is no longer the one that was agreed on
+    unsupported,   // a new file outside the FolderLock of its folder, on a disk that cannot create one in one step (exFAT)
     failed
 };
 

@@ -399,7 +399,18 @@ bool PresetManager::exportAsNew (const std::string& path, const Preset& preset, 
 {
     std::string text;
     if (! presetText (preset, text, error)) return false;
-    const auto written = files::writeFile (path, text, files::PublishMode::asNew);
+    auto written = files::writeFile (path, text, files::PublishMode::asNew);
+    // A disk that cannot create a new file in one step (exFAT and the like): as in 0.1.1 the file is written. Under
+    // the lock of the destination folder (".lock"; other FMLUMEs are kept out) the name is reserved with an empty
+    // file and the file moved onto it (the Kit's cooperative way; as POLYBRISK's and FXtend's Export, D-079). A file
+    // that is there is still never replaced. Without the lock nothing is written. Other disks take no lock.
+    if (written.status == files::Status::unsupported)
+    {
+        const auto folder = std::filesystem::path (path).parent_path().string();
+        const files::FolderLock lock (folder, "The folder " + folder);
+        if (! lock.held) { if (error) *error = lock.reason; return false; }
+        written = files::writeFile (path, text, files::PublishMode::asNew);
+    }
     if (! written.ok()) { if (error) *error = written.message; return false; }
     return true;
 }

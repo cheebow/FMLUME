@@ -312,16 +312,17 @@ FM_TEST ("files", "Kit: a confirmed replacement is checked once more right befor
     CHECK (slurp (path) != foreign);
 }
 
-FM_TEST ("files", "Kit: without the folder lock, a new file on a disk without exclusive rename or links is refused")
+FM_TEST ("files", "Kit: without the folder lock, a new file on a disk without exclusive rename or links is refused (Export then takes the lock, D-079)")
 {
     TempDir t ("nolock");
     auto& faults = files::fileFaults();
     faults.noExclusiveRename = true;
     faults.noHardLinks = true;
-    // Export (no folder lock): refused, nothing created
+    // without the lock (the development tools): refused, nothing created
     std::string err;
-    CHECK (! PresetManager::exportAsNew (t.file ("e.fmlume"), makeCategoryPreset (Category::Keys), &err));
-    CHECK (err.find ("cannot create a file without the risk of replacing another one") != std::string::npos);
+    const auto refused = files::writeFile (t.file ("e.fmlume"), "x", files::PublishMode::asNew);
+    CHECK (refused.status == files::Status::unsupported);
+    CHECK (refused.message.find ("cannot create a file without the risk of replacing another one") != std::string::npos);
     CHECK (! fs::exists (t.file ("e.fmlume")));
     // user presets are saved under the lock: the reserved-name fallback still works there, as in 0.1.1
     PresetManager m;
@@ -333,10 +334,83 @@ FM_TEST ("files", "Kit: without the folder lock, a new file on a disk without ex
     TempDir other ("nolock-other");
     files::FolderLock lockOfOther (other.path, "x");
     CHECK (lockOfOther.held);
-    CHECK (files::writeFile (t.file ("f.txt"), "x", files::PublishMode::asNew).status == files::Status::failed);
+    CHECK (files::writeFile (t.file ("f.txt"), "x", files::PublishMode::asNew).status == files::Status::unsupported);
     CHECK (! fs::exists (t.file ("f.txt")));
     faults.reset();
     CHECK (temporaries (t.path) == 0);
+}
+
+// D-079: Export of a new file to a disk without exclusive rename or links (exFAT; simulated, no disk images) works as
+// in 0.1.1, under the lock of the destination folder. Nothing that is there is replaced; without the lock nothing
+// is written; an ordinary disk takes no lock.
+FM_TEST ("files", "Export of a new file on a disk without exclusive rename or links works under the destination folder's lock (D-079)")
+{
+    TempDir t ("exportlock");
+    auto& faults = files::fileFaults();
+    faults.noExclusiveRename = true;
+    faults.noHardLinks = true;
+    faults.lockWaitMilliseconds = 20;
+    std::string err;
+
+    // a new file: written, ".lock" left in that folder, no temporary files
+    CHECK (PresetManager::exportAsNew (t.file ("e.fmlume"), makeCategoryPreset (Category::Keys), &err));
+    CHECK (fs::is_regular_file (t.file ("e.fmlume")));
+    Preset back;
+    CHECK (PresetManager::importFrom (t.file ("e.fmlume"), back, &err));
+    CHECK (fs::exists (t.file (".lock")));
+    CHECK (temporaries (t.path) == 0);
+
+    // a file that is there is not replaced
+    spit (t.file ("own.fmlume"), "the user's own file");
+    CHECK (! PresetManager::exportAsNew (t.file ("own.fmlume"), makeCategoryPreset (Category::Keys), &err));
+    CHECK (slurp (t.file ("own.fmlume")) == "the user's own file");
+
+    // made by something else just before the name is given: not replaced
+    const auto raced = t.file ("raced.fmlume");
+    faults.beforePublish = [&] (const std::string& target) { if (target == raced && ! fs::exists (raced)) spit (raced, "made by something else"); };
+    CHECK (! PresetManager::exportAsNew (raced, makeCategoryPreset (Category::Keys), &err));
+    faults.beforePublish = nullptr;
+    CHECK (slurp (raced) == "made by something else");
+    CHECK (temporaries (t.path) == 0);
+
+    // another FMLUME (0.1.0 / 0.1.1 take the same ".lock") holds the folder: nothing is written
+    {
+        const int handle = ::open (t.file (".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+        CHECK (handle >= 0);
+        CHECK (::flock (handle, LOCK_EX | LOCK_NB) == 0);
+        CHECK (! PresetManager::exportAsNew (t.file ("busy.fmlume"), makeCategoryPreset (Category::Keys), &err));
+        CHECK (err == "The folder " + t.path + " is in use by another FMLUME; nothing was changed. Please try again");
+        CHECK (! fs::exists (t.file ("busy.fmlume")));
+        ::close (handle);
+    }
+    CHECK (temporaries (t.path) == 0);
+
+    // two at once to the same new name: one creates it, the other replaces nothing
+    {
+        faults.lockWaitMilliseconds = 3000;
+        const auto both = t.file ("both.fmlume");
+        std::atomic<bool> go { false };
+        std::atomic<int> succeeded { 0 };
+        const auto run = [&] (Category c) {
+            while (! go.load()) std::this_thread::yield();
+            std::string e;
+            if (PresetManager::exportAsNew (both, makeCategoryPreset (c), &e)) ++succeeded;
+        };
+        std::thread a ([&] { run (Category::Keys); }), b ([&] { run (Category::Bell); });
+        go = true;
+        a.join();
+        b.join();
+        CHECK (succeeded.load() == 1);
+        Preset whole;
+        CHECK (PresetManager::importFrom (both, whole, &err));
+        CHECK (temporaries (t.path) == 0);
+    }
+    faults.reset();
+
+    // an ordinary disk: no lock, no ".lock"
+    TempDir plain ("exportplain");
+    CHECK (PresetManager::exportAsNew (plain.file ("p.fmlume"), makeCategoryPreset (Category::Keys), &err));
+    CHECK (! fs::exists (plain.file (".lock")));
 }
 
 // SDK 0.5.0 (Kit K-3): the Kit itself now allows its reserved-name fallback only to a thread that holds the
@@ -357,7 +431,7 @@ FM_TEST ("files", "Kit K-3: the Kit accepts the lock of a folder above the file;
     faults.noExclusiveRename = true;
     faults.noHardLinks = true;
     const auto refused = files::writeFile (t.file ("sub/f.txt"), "x", files::PublishMode::asNew);
-    CHECK (refused.status == files::Status::failed);
+    CHECK (refused.status == files::Status::unsupported);
     CHECK (refused.message.find ("cannot create a file without the risk of replacing another one") != std::string::npos);
     CHECK (! fs::exists (t.file ("sub/f.txt")));
     // in the locked folder itself both agree: the reserved-name fallback works, as in 0.1.1
