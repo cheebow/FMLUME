@@ -1,6 +1,7 @@
 #include "Presets/PresetManager.h"
 #include "Core/Json.h"
 #include "Presets/PresetSerializer.h"
+#include <cheebow/audio/SafeFile.h>
 #include <algorithm>
 #include <unordered_set>
 #include <atomic>
@@ -27,19 +28,22 @@ constexpr size_t kMaxFilesPerScan = 5000;
 bool readFile (const std::string& path, std::string& out, std::string* why = nullptr)
 {
     const auto refuse = [why] (const char* msg) { if (why) *why = msg; return false; };
-    std::error_code ec;
-    if (! fs::is_regular_file (path, ec) || ec) return refuse ("not a regular file");
-    const auto size = fs::file_size (path, ec);
-    if (ec) return refuse ("cannot read file size");
-    if (size > kMaxPresetFileBytes) return refuse ("file too large to be a preset");
-    std::ifstream f (path, std::ios::binary);
-    if (! f) return refuse ("cannot open file");
-    out.resize ((size_t) kMaxPresetFileBytes + 1);
-    f.read (out.data(), (std::streamsize) out.size());
-    const auto got = (size_t) f.gcount();
-    if (got > kMaxPresetFileBytes) { out.clear(); return refuse ("file too large to be a preset"); }
-    out.resize (got);
-    return true;
+    // The Kit's checked read (independent review 1, K-1 and F-3): the file is opened first and then
+    // checked, so what is read is a regular file of at most kMaxPresetFileBytes - a FIFO or a device
+    // is refused without waiting - and only as much memory as the file is long is taken (it used to
+    // be 4 MB, zero-filled, for every file of every scan). A link to a regular file is followed, as
+    // fs::is_regular_file did before.
+    namespace kit = cheebow::audio::files;
+    switch (kit::readRegularFile (path, (std::int64_t) kMaxPresetFileBytes, kit::LinkPolicy::follow, out))
+    {
+        case kit::ReadStatus::ok:             return true;
+        case kit::ReadStatus::missing:
+        case kit::ReadStatus::notRegularFile: return refuse ("not a regular file");
+        case kit::ReadStatus::tooLarge:       return refuse ("file too large to be a preset");
+        case kit::ReadStatus::changed:        return refuse ("the file changed while it was read");
+        case kit::ReadStatus::ioError:        break;
+    }
+    return refuse ("cannot open file");
 }
 
 // On disks that cannot store extended attributes (exFAT, FAT32) macOS keeps them in a companion
@@ -349,8 +353,11 @@ PresetManager::SaveOutcome PresetManager::writeUser (Preset preset, const std::s
     if (saved != nullptr)
     {
         // as the list knows it (its id is the file's own unless that was taken, see rescanUser)
+        // The file is written. If it cannot be read back at this moment (removed or replaced by a
+        // program that does not take the folder lock), the save still happened: it is not reported
+        // as "Save failed" (independent review 1, F-2); the caller gets what was written.
         for (auto& e : userEntries)
-            if (e.path == path) return load (findById (e.id), *saved, error) ? SaveOutcome::saved : SaveOutcome::failed;
+            if (e.path == path && load (findById (e.id), *saved, nullptr)) return SaveOutcome::saved;
         *saved = preset;
     }
     return SaveOutcome::saved;

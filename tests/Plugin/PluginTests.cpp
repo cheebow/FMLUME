@@ -343,10 +343,66 @@ FM_TEST ("hostnotify", "A restore on another thread while a load is being announ
     CHECK (started);
     CHECK (finishedInTime);             // no deadlock: the restore did not have to wait for the notifications
     CHECK (jsonOf (p) == otherJson);    // the restored state is what remains, not a mixture
-    CHECK (loaderChangesAfter == 0);    // the rest of the older load was not announced after it
+    // The rest of the older load is still announced (review 1, M-4: nothing is dropped), with the values
+    // the parameters have now - checked below: what the host heard last is what every parameter is.
+    CHECK (loaderChangesAfter > 0);
     CHECK (l.wellFormed());
     for (auto& kv : hostCopy) CHECK (kv.second == p.getParameters()[kv.first]->getValue());
     p.removeListener (&l);
+}
+
+// Independent review 1, M-4. The state restored by the other thread has the very values the preset
+// being announced has just set, so that restore changes no parameter and announces nothing. Before
+// this fix the loader then dropped the rest of its own calls as "stale", and the host never heard of
+// those parameters at all. The host's copy starts from the values before the load, so a parameter
+// that was never announced shows as a difference.
+FM_TEST ("hostnotify", "M-4: a restore with the same values on another thread while a load is being announced: the host still hears every changed parameter")
+{
+    const int target = busiestPreset();
+    juce::MemoryBlock same; // the state of the sound the preset gives
+    {
+        FmlumeAudioProcessor q;
+        q.loadPresetIndex (target);
+        same = stateOf (q);
+    }
+    for (const bool reenter : { false, true }) // from another thread, and from inside the notification on the same thread
+    {
+        FmlumeAudioProcessor p;
+        std::vector<float> hostCopy;
+        for (auto* parameter : p.getParameters()) hostCopy.push_back (parameter->getValue());
+        const auto before = hostCopy;
+        Listener l;
+        p.addListener (&l);
+        std::mutex copyMutex;
+        bool started = false, finishedInTime = true;
+        std::future<void> pending;
+        l.onEvent = [&] (const Event& e) {
+            if (e.kind != Event::changed) return;
+            { std::lock_guard<std::mutex> lock (copyMutex); hostCopy[(size_t) e.index] = e.value; }
+            if (started) return;
+            started = true;
+            if (reenter) { restore (p, same); return; }
+            auto f = std::async (std::launch::async, [&] { restore (p, same); });
+            finishedInTime = f.wait_for (std::chrono::seconds (3)) == std::future_status::ready;
+            if (! finishedInTime) pending = std::move (f);
+        };
+        p.loadPresetIndex (target);
+        if (pending.valid()) pending.wait();
+        l.onEvent = nullptr;
+        CHECK (started);
+        CHECK (finishedInTime);
+        CHECK (l.wellFormed());
+        int changed = 0, differing = 0;
+        for (size_t i = 0; i < hostCopy.size(); ++i)
+        {
+            const float now = p.getParameters()[(int) i]->getValue();
+            changed += std::abs (now - before[i]) > 1.0e-5f ? 1 : 0;
+            differing += std::abs (now - hostCopy[i]) > 1.0e-5f ? 1 : 0;
+        }
+        CHECK (changed > 1);     // the load did change more than the one parameter announced before the restore
+        CHECK (differing == 0);  // and the host knows every one of them
+        p.removeListener (&l);
+    }
 }
 
 FM_TEST ("hostnotify", "Ordinary edits reach the host at once; listeners can come and go, also from inside a notification")
@@ -403,6 +459,17 @@ FM_TEST ("hostnotify", "Loading presets, restoring states, saving states and aud
     const juce::String c = jsonOf (p);
     CHECK (a != b && b != c && a != c);
 
+    // What a host that keeps the values it is told ends up with (review 1, M-4): compared with the
+    // parameters after the threads have stopped.
+    std::vector<float> hostCopy;
+    for (auto* parameter : p.getParameters()) hostCopy.push_back (parameter->getValue());
+    std::mutex copyMutex;
+    l.onEvent = [&] (const Event& e) {
+        if (e.kind != Event::changed) return;
+        std::lock_guard<std::mutex> lock (copyMutex);
+        hostCopy[(size_t) e.index] = e.value;
+    };
+
     std::atomic<bool> stop { false };
     std::atomic<int> reads { 0 }, mixed { 0 }, loads { 0 };
     std::thread loader ([&] { while (! stop.load()) { p.loadPresetIndex (first); p.loadPresetIndex (second); loads += 2; } });
@@ -435,6 +502,12 @@ FM_TEST ("hostnotify", "Loading presets, restoring states, saving states and aud
     CHECK (mixed.load() == 0);
     const juce::String last = jsonOf (p);
     CHECK (last == a || last == b || last == c);
+    l.onEvent = nullptr;
+    int differing = 0;
+    for (size_t i = 0; i < hostCopy.size(); ++i)
+        differing += std::abs (p.getParameters()[(int) i]->getValue() - hostCopy[i]) > 1.0e-5f ? 1 : 0;
+    CHECK (differing == 0);     // the host's copy is the sound that remains, parameter by parameter
+    CHECK (l.wellFormed());
     p.removeListener (&l);
 }
 

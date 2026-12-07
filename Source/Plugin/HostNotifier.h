@@ -10,10 +10,12 @@
 //      only collected here, per thread.
 //   3. After the lock is released the collected calls are made, on the same thread, in the same
 //      order, with the same values.
-// Nothing is left out, with one exception: when another replacement of the whole sound has been
-// settled since (by another thread, or by the host re-entering from one of these calls), the rest
-// is dropped, because that replacement announces every parameter itself and an older value must
-// not reach the host after a newer state. Gestures that were already begun are still ended.
+// Nothing is left out. When another replacement of the whole sound has been settled since (by
+// another thread, or by the host re-entering from one of these calls), an older value must not
+// reach the host after the newer state: such a value is passed as the parameter's value now, and
+// the last value of each parameter is compared with the parameter once more after it was passed
+// (HostNotifier.cpp, flush). It is not dropped: a replacement announces only the parameters it
+// changes, so a dropped call could be the only one that parameter gets.
 //
 // The processor forwards addListener / removeListener to this object and registers only the relay
 // with JUCE (both functions are virtual in JUCE 9.0.6). Calls from threads that are not collecting
@@ -43,7 +45,7 @@ public:
     // (Deferral is HostNotifierBase::Deferral: `HostNotifier::Deferral notifications (hostNotifier);`)
 
     // Call inside the model lock, after the whole sound was replaced and its parameter values set.
-    // Notifications collected for older replacements are not delivered any more.
+    // Values collected for older replacements are delivered as the parameters' current values.
     void soundReplaced() noexcept;
 
 private:

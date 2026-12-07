@@ -16,6 +16,8 @@
 #include <thread>
 #include <condition_variable>
 #include <mutex>
+#include <sys/stat.h>
+#include <unistd.h>
 
 using namespace fmlume;
 namespace fs = std::filesystem;
@@ -495,6 +497,38 @@ FM_TEST ("presetguard", "Favourites: two instances do not lose each other's chan
     CHECK (a.setFavourite ("id.five", true, &err));
     CHECK (a.isFavourite ("id.five"));
     CHECK (temporaries (t.path) == 0);
+}
+
+// Independent review 1, K-1 / F-3: the scan reads through the Kit's checked read. A FIFO or a link
+// to an endless device named like a preset is left out without waiting (the old check asked the
+// name first and opened it afterwards); a link to a regular preset file is still listed.
+// The alarm ends the test process if a read waits after all.
+FM_TEST ("presetguard", "K-1: a FIFO or a device in the user folder does not stop the scan; a link to a preset file is still read")
+{
+    TempDir t ("guard-special");
+    TempDir elsewhere ("guard-special-target");
+    PresetManager a;
+    a.setUserDirectory (t.path);
+    std::string err;
+    CHECK (a.saveUser (sound (Category::Lead, "real"), "Real", nullptr, &err) == PresetManager::SaveOutcome::saved);
+    const size_t listed = a.entries().size();
+    ::alarm (30);
+    CHECK (::mkfifo (t.file ("Pipe.fmlume").c_str(), 0600) == 0);
+    CHECK (::symlink ("/dev/zero", t.file ("Zero.fmlume").c_str()) == 0);
+    CHECK (PresetManager::exportAsNew (elsewhere.file ("Linked.fmlume"), sound (Category::Bell, "linked"), &err));
+    CHECK (::symlink (elsewhere.file ("Linked.fmlume").c_str(), t.file ("Linked.fmlume").c_str()) == 0);
+    std::vector<std::string> errors;
+    a.rescanUser (&errors);
+    CHECK (a.entries().size() <= listed + 1);   // at most the linked preset: not the FIFO and not the device
+    Preset in;
+    CHECK (! PresetManager::importFrom (t.file ("Pipe.fmlume"), in, &err));
+    CHECK (! PresetManager::importFrom (t.file ("Zero.fmlume"), in, &err));
+    CHECK (PresetManager::importFrom (t.file ("Linked.fmlume"), in, &err));
+    CHECK (in.meta.description == "linked");
+    // saving goes on working with those in the folder
+    CHECK (a.saveUser (sound (Category::Pad, "more"), "More", nullptr, &err) == PresetManager::SaveOutcome::saved);
+    ::alarm (0);
+    ::unlink (t.file ("Pipe.fmlume").c_str());
 }
 
 FM_TEST ("presetguard", "A preset that could not be read back is not written (same size limit for reading and writing)")

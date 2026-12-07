@@ -76,9 +76,9 @@ endif()
 # Distribution (-DFMLUME_DISTRIBUTION_BUILD=ON, scripts/package.sh): no local override (also not one left in
 # the cache), no disconnected FetchContent, the release identity and no auto-copy; after fetching, the
 # source must be the pinned SDK commit with nothing changed, added or missing (SDK-MANIFEST.json).
-set(FMLUME_KIT_SDK_VERSION "0.11.0")
-set(FMLUME_KIT_SDK_COMMIT "f14bdfa9110244aa5ad7723ca2236e686ded6295")
-set(FMLUME_KIT_SOURCE_COMMIT "24d9741bedfaa1cc561954799add925c3c04f8ab")
+set(FMLUME_KIT_SDK_VERSION "0.12.0")
+set(FMLUME_KIT_SDK_COMMIT "a079e6b310297a272a0cf00aefabd6bd023bca98")
+set(FMLUME_KIT_SOURCE_COMMIT "91c50cf1108eb14ae0668a98922f4a748d27cab7")
 set(FMLUME_KIT_SDK_REPOSITORY "https://github.com/cheebow/CheebowAudioKit-SDK.git" CACHE STRING
     "Git URL of the CheebowAudioKit SDK (the pinned commit decides the content)")
 option(FMLUME_DISTRIBUTION_BUILD "Distribution build (scripts/package.sh): release identity, no auto-copy, the pinned SDK only" OFF)
