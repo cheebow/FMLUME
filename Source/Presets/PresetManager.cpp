@@ -276,12 +276,6 @@ std::string PresetManager::sanitiseFileName (const std::string& name)
 
 std::string PresetManager::userPathFor (const std::string& name) const { return userDir + "/" + sanitiseFileName (name) + ".fmlume"; }
 
-bool PresetManager::userPresetExists (const std::string& name) const
-{
-    std::error_code ec;
-    return ! userDir.empty() && fs::exists (userPathFor (name), ec);
-}
-
 PresetManager::SaveTarget PresetManager::saveTarget (const std::string& name) const
 {
     SaveTarget t;

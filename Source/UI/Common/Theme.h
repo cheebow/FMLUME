@@ -4,7 +4,7 @@
 //   - the hero colour cyan -> violet, and orange -> pink for knobs in the secondary emphasis colour (assets/branding),
 //   - the logo mark (three stacked sine waves).
 // The chassis (background, panels, knob / switch / tab shapes, section headers) is the series' (POLYBRISK, SONOVEIL).
-// The names the pages use (col::, font, paintPanel, panelContent, kPanelHeader, LumeLookAndFeel) stay, so the pages
+// The names the pages use (col::, font, paintPanel, panelContent, LumeLookAndFeel) stay, so the pages
 // are unchanged; they now refer to the Kit.
 #pragma once
 #include <cheebow/audio/ui/Theme.h>
@@ -51,6 +51,5 @@ public:
 
 // Rounded panel with the series' section header (accent bar + bold caps title).
 inline void paintPanel (juce::Graphics& g, juce::Rectangle<int> area, const juce::String& title = {}) { kit::paintPanel (g, area, fmlumeTheme(), title); }
-constexpr int kPanelHeader = kit::panelHeaderHeight; // space a titled panel reserves above its content
 using kit::panelContent;                             // content rectangle of a titled panel
 } // namespace ui

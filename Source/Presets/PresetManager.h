@@ -69,7 +69,6 @@ public:
     SaveOutcome saveUser (Preset preset, const std::string& name, const files::FileStamp* replacing, std::string* error = nullptr, Preset* saved = nullptr);
     // For tools and tests: overwrite = replace whatever has that name at the time of the call.
     bool saveUser (Preset preset, const std::string& name, bool overwrite, std::string* error = nullptr, Preset* saved = nullptr);
-    bool userPresetExists (const std::string& name) const;
     // Deletes the user preset only if its file is still the one the entry was listed from (the
     // list may be older than the folder: another instance may have saved over the file since).
     bool deleteUser (const PresetEntry& listed, std::string* error = nullptr);
