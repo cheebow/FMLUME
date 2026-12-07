@@ -7,13 +7,15 @@ copy from. It is built with the following software:
 | Software | Used for | Licence | Source |
 |---|---|---|---|
 | JUCE 9 | Plugin framework (VST3, Audio Unit, standalone app, user interface) | GNU AGPL v3.0 | https://github.com/juce-framework/JUCE |
+| CheebowAudioKit-Shared (the shared library of the CHEEBOW plug-in series, by CHEEBOW, the author of FMLUME; formerly named CheebowAudioKit-SDK) | Saving files without damaging existing ones, folder locks, reading files safely, number and value text, common parts of the user interface and of the host notifications | GNU AGPL v3.0 or later | https://github.com/cheebow/CheebowAudioKit-Shared (the commit is pinned in `CMakeLists.txt`) |
 
 JUCE includes further third-party code (among it the VST3 SDK by Steinberg
 Media Technologies GmbH and the Audio Unit SDK by Apple Inc.); their licence
 texts are in the JUCE source tree.
 
 The synthesis engine, preset format, JSON reader, MIDI-file reader and test
-harness are FMLUME's own code and do not use JUCE or any other library.
+harness are FMLUME's own code and do not use JUCE; of the software above they
+use only the JUCE-independent core of CheebowAudioKit-Shared.
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.
 Audio Units is a trademark of Apple Inc.

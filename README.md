@@ -28,9 +28,38 @@ macOS 用 AU（AUv2）/ VST3 / Standalone の6オペレーター FM/PM シンセ
 - macOS 12 以降。開発用のビルドは Apple Silicon のみ、配布用（`scripts/package.sh`）は Universal（Apple Silicon + Intel。Intel の実機では未確認）
 - Xcode + Command Line Tools、CMake 3.25 以降
 - JUCE **9.0.6**（`external/JUCE`、Git submodule でタグ固定）
-- CheebowAudioKit SDK（[`cheebow/CheebowAudioKit-SDK`](https://github.com/cheebow/CheebowAudioKit-SDK)。CMake の構成のときに、`CMakeLists.txt` で固定したコミットを自動で取得します。ネットワークが必要です）
+- CheebowAudioKit-Shared（[`cheebow/CheebowAudioKit-Shared`](https://github.com/cheebow/CheebowAudioKit-Shared)。CHEEBOW のプラグインシリーズの共有ライブラリー。CMake の構成のときに、`CMakeLists.txt` で固定したコミットを自動で取得します。ネットワークが必要です）
 
-## ビルドとテスト
+## ソースからビルドする
+
+公開されているリポジトリーだけでビルドできます。作者の非公開のリポジトリーや、手元の環境は要りません。
+
+**必要なもの**: macOS と Xcode（Command Line Tools を含む。できるプラグインは macOS 12 以降が対象です）、CMake 3.25 以降、Git、ネットワーク接続（最初の構成で依存を取得します）。確かめた環境は、macOS 26.7.3・Xcode 27.2・CMake 4.4.5（Apple Silicon）と、GitHub Actions の `macos-latest` です。
+
+```sh
+git clone --recurse-submodules https://github.com/cheebow/FMLUME.git
+cd FMLUME
+cmake -S . -B build/out -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DFMLUME_COPY_PLUGIN=OFF
+cmake --build build/out --parallel
+ctest --test-dir build/out --output-on-failure
+```
+
+- `-DFMLUME_COPY_PLUGIN=OFF` は、ビルドしたプラグインを `~/Library/Audio/Plug-Ins` へ自動でコピーしないための指定です（付けないとコピーされます）。オプションは 1 つずつ別の引数で渡してください。
+- できるもの（`build/out/FMLUME_artefacts/Release/` の下）: `VST3/FMLUME Dev.vst3`、`AU/FMLUME Dev.component`、`Standalone/FMLUME Dev.app`。DAW で使うときは、VST3 と AU を自分で `~/Library/Audio/Plug-Ins/VST3`・`~/Library/Audio/Plug-Ins/Components` へコピーします。
+- 既定では、開発用の「FMLUME Dev」になります。製品版（インストーラーで入れるもの）とは名前も識別子も別で、DAW には別のプラグインとして並びます。
+
+**依存**（構成のときに自動で取得します。このリポジトリーには入っていません）
+
+| 依存 | 固定している版 | ライセンス |
+|---|---|---|
+| [JUCE](https://github.com/juce-framework/JUCE) | 9.0.6（コミット `654bdbc7a9db0dae90849b44abe91f339e9f0768`。Git のサブモジュール `external/JUCE`。`--recurse-submodules` を付けずに clone したときは `git submodule update --init --recursive`） | AGPLv3（JUCE のデュアルライセンスのうち） |
+| [CheebowAudioKit-Shared](https://github.com/cheebow/CheebowAudioKit-Shared) | `CMakeLists.txt` の `FMLUME_KIT_SDK_COMMIT` の完全なコミット SHA（版は `FMLUME_KIT_SDK_VERSION`）。取得した中身を、同梱の `SDK-MANIFEST.json` と照合します | AGPL-3.0-or-later |
+
+CheebowAudioKit-Shared は、CHEEBOW のプラグインシリーズの共有ライブラリーです（旧名 CheebowAudioKit-SDK。前の URL は新しい URL へ転送されます）。ライセンスは [`LICENSE`](LICENSE)、使っているソフトウェアの表記は [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) にあります。
+
+## 開発用のビルドとテスト（Xcode）
+
+下の手順は、ビルドの後にプラグインを `~/Library/Audio/Plug-Ins` へコピーします。コピーしないビルドは、上の「ソースからビルドする」です。
 
 ```bash
 git submodule update --init --recursive
