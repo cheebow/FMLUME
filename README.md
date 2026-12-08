@@ -4,7 +4,7 @@
 
 macOS 用 AU（AUv2）/ VST3 / Standalone の6オペレーター FM/PM シンセサイザー。Simple モードの8マクロと Sound Explorer で、オペレーターやアルゴリズムを知らなくても音作りができ、Advanced モードでは自由接続FM・Mod Matrix・9種のFXを直接編集できます。
 
-- 使い方: [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)（公開用の HTML は `site/guide.html`。`python3 scripts/build_guide.py` で作る）
+- 使い方: [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)（Web 版は https://cheebow.info/AudioPlugins/fmlume/guide.html）
 - 互換性の方針: [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)
 - 仕様: [`SPEC.md`](SPEC.md)
 - 実装状況と実測結果: [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md)
@@ -21,7 +21,7 @@ macOS 用 AU（AUv2）/ VST3 / Standalone の6オペレーター FM/PM シンセ
 - Apple Silicon。Intel Mac でも動くように作っていますが、実機ではまだ試せていません
 - Apple の公証済みです
 
-音と画面は [紹介ページ](https://cheebow.github.io/FMLUME/)、使い方とアンインストールの手順は [ユーザーガイド](docs/USER_GUIDE.md) にあります。
+音と画面は [紹介ページ](https://cheebow.info/AudioPlugins/fmlume/)、使い方とアンインストールの手順は [ユーザーガイド](docs/USER_GUIDE.md) にあります。
 
 ## 必要環境
 
@@ -135,7 +135,7 @@ auval -v aumu Fmld Chbw   # 開発用。製品版は Fmlu
 
 ## サイト
 
-製品紹介ページは `site/index.html`（静的 HTML。画像は `site/assets/screens/`、音声デモは `site/assets/audio/`）。ブラウザーで直接開けます。
+製品紹介ページは https://cheebow.info/AudioPlugins/fmlume/ にあります（2026-12 に GitHub Pages から移しました）。`site/` には、旧 URL（https://cheebow.github.io/FMLUME/）からの転送のページと、ガイド・紹介ページの画像の元（`site/assets/`）を置いています。
 
 ## 配布用インストーラー
 
