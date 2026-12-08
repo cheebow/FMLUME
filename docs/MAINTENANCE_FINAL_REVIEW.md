@@ -30,7 +30,7 @@
 
 ### 1.1 再実行・追加実験（このレビューで実際に動かしたもの）
 
-作業ツリーの写し `build-qa/finalrev-src`（Git 管理外。`external/JUCE` はリンク）を作り、そこに実験用のテストを足しました。作業ツリーのテストと製品のソースは変えていません（写しを作った時点で、`Source` と `tests` が作業ツリーと一致することを確認）。検証用のビルドは新しいフォルダー `build-qa/finalrev` に、Unix Makefiles、引数は配列で構成しました。ビルドの前に、`CMakeCache.txt` の `FMLUME_COPY_PLUGIN:BOOL=OFF`、`JUCE_COPY_PLUGIN_AFTER_BUILD:BOOL=OFF`、`CMAKE_GENERATOR:INTERNAL=Unix Makefiles`、生成されたビルド設定に `copyDir.cmake` と `Audio/Plug-Ins` がないことを確かめています。ビルドしたのは `FMLUMETests` と `FMLUMEPluginTests` の 2 つのターゲットだけです（プラグイン本体はビルドしていません）。既存の `build`、`build-dist` などはビルドしていません。テストと実験は、`HOME` と `CFFIXED_USER_HOME` を一時フォルダーに向けて実行しました。記録は `build-qa/finalrev-evidence/` にあります。
+作業ツリーの写し `build-qa/finalrev-src`（Git 管理外。`external/JUCE` はリンク）を作り、そこに実験用のテストを足しました。作業ツリーのテストと製品のソースは変えていません（写しを作った時点で、`Source` と `tests` が作業ツリーと一致することを確認）。検証用のビルドは新しいフォルダー `build-qa/finalrev` に、Unix Makefiles、引数は配列で構成しました。ビルドの前に、`CMakeCache.txt` の `FMLUME_COPY_PLUGIN:BOOL=OFF`、`JUCE_COPY_PLUGIN_AFTER_BUILD:BOOL=OFF`、`CMAKE_GENERATOR:INTERNAL=Unix Makefiles`、生成されたビルド設定に `copyDir.cmake` と `Audio/Plug-Ins` がないことを確かめています。ビルドしたのは `FMLUMETests` と `FMLUMEPluginTests` の 2 つのターゲットだけです（プラグイン本体はビルドしていません）。既存の `build`、`build-dist` などはビルドしていません。テストと実験は、`HOME` と `CFFIXED_USER_HOME` を一時フォルダーに向けて実行しました。記録は `../CheebowAudioKit/evidence/FMLUME/build-qa/finalrev-evidence/` にあります。
 
 | 検証 | 結果 |
 |---|---|
@@ -49,11 +49,11 @@
 | テストの一時フォルダーに残ったファイル | 0 |
 | インストール済みプラグインとユーザーデータの前後比較 | 変更なし（§10） |
 
-Core の件数（`midi`、`realtime`、`files`、`presetguard`）は、修正報告書の記録（`build-qa/fix-evidence/mutation.log` の「restored」の行）と一致します。上の件数は、実験用のテストを足した写しのビルドでの結果ですが、実験は別のグループ名にしてあり、既存のグループの件数には入りません。
+Core の件数（`midi`、`realtime`、`files`、`presetguard`）は、修正報告書の記録（`../CheebowAudioKit/evidence/FMLUME/build-qa/fix-evidence/mutation.log` の「restored」の行）と一致します。上の件数は、実験用のテストを足した写しのビルドでの結果ですが、実験は別のグループ名にしてあり、既存のグループの件数には入りません。
 
 ### 1.2 既存の記録を確認したもの（再実行していません）
 
-`build-qa/fix-evidence/` を読み、修正報告書の記述と合うことを確かめました。
+`../CheebowAudioKit/evidence/FMLUME/build-qa/fix-evidence/` を読み、修正報告書の記述と合うことを確かめました。
 
 | 記録 | 確認したこと |
 |---|---|
@@ -263,13 +263,13 @@ N-5、N-6、修正報告書 §9 の R-1〜R-5、`MAINTENANCE_REPORT.md` の U-1�
 
 ## 10. インストール済みプラグインとユーザーデータ
 
-レビューの前と、すべての検証を終えたあとに、次の場所のファイルの一覧、更新時刻、サイズ、SHA-256 を記録して比べました。**変更はありません**（2 つの記録がバイト単位で一致）。記録は `build-qa/finalrev-evidence/installed-before.txt` と `installed-after.txt` です。
+レビューの前と、すべての検証を終えたあとに、次の場所のファイルの一覧、更新時刻、サイズ、SHA-256 を記録して比べました。**変更はありません**（2 つの記録がバイト単位で一致）。記録は `../CheebowAudioKit/evidence/FMLUME/build-qa/finalrev-evidence/installed-before.txt` と `installed-after.txt` です。
 
 - `/Library/Audio/Plug-Ins/VST3/FMLUME.vst3`、`/Library/Audio/Plug-Ins/Components/FMLUME.component`、`/Applications/FMLUME.app`
 - `~/Library/Audio/Plug-Ins/VST3/FMLUME Dev.vst3`、`~/Library/Audio/Plug-Ins/Components/FMLUME Dev.component`
 - `~/Library/Application Support/FMLUME`、`FMLUME.settings`、`FMLUME Dev.settings`
 
-このレビューで作ったものは、`build-qa/finalrev-src`（作業ツリーの写しと実験用のテスト）、`build-qa/finalrev`（検証用のビルド）、`build-qa/finalrev-evidence`（記録）、`build-qa/finalrev.configure.log`、`build-qa/finalrev.build.log` で、すべて Git 管理外です。作業ツリーの差分は、レビューの前と同じ 29 ファイル（973 行の追加、156 行の削除）で、増えたのは本書だけです。ディスクイメージは使っていません。JUCE の submodule は変更していません。
+このレビューで作ったものは、`build-qa/finalrev-src`（作業ツリーの写しと実験用のテスト）、`build-qa/finalrev`（検証用のビルド）、`../CheebowAudioKit/evidence/FMLUME/build-qa/finalrev-evidence`（記録）、`build-qa/finalrev.configure.log`、`build-qa/finalrev.build.log` で、すべて Git 管理外です。作業ツリーの差分は、レビューの前と同じ 29 ファイル（973 行の追加、156 行の削除）で、増えたのは本書だけです。ディスクイメージは使っていません。JUCE の submodule は変更していません。
 
 ## 11. コミット分割案への意見
 
@@ -288,7 +288,7 @@ N-5、N-6、修正報告書 §9 の R-1〜R-5、`MAINTENANCE_REPORT.md` の U-1�
 - `tests/CMakeLists.txt` の `soundswitch` は、コミット 2 に入れてください（独立レビュー §12 と同じ）。
 - コミット 2 を取り消したあとも、説明の中の「D-065」という文字は残ります（`TEST_PLAN.md` の見出し、`IMPLEMENTATION_STATUS.md`、N-3 のテストのコメント）。動作には関係しません。
 - §6 の文書の訂正を行う場合は、コミット 3 に入れてください。本書もコミット 3 です。
-- 実際の revert によるツリーの一致確認は、ご方針どおりコミット作業時に行ってください。`build-qa/fix-split.py` の結果と、コミット 1 の木を比べる方法が使えます。
+- 実際の revert によるツリーの一致確認は、ご方針どおりコミット作業時に行ってください。`../CheebowAudioKit/evidence/FMLUME/build-qa/fix-split.py` の結果と、コミット 1 の木を比べる方法が使えます。
 
 ## 12. 未確認事項
 

@@ -47,7 +47,7 @@
 - **ただし、公開版が「そのコミットのソースからビルドされた」ことは証明できません**（ビルド時の作業ツリーの記録がなく、署名済みの Universal バイナリーを再現して比べてもいません）。言えるのは「ビルドの時刻の前後のコミットで、ソースが同じだった」までです。
 - インストール済みの開発版（`~/Library/Audio/Plug-Ins/.../FMLUME Dev.*`）は 2026-11-24 22:43:52 のビルドで、どのコミット（または作業ツリー）から作られたかは確認できません（`80aba59` と `8cb72de` の間の時刻です）。
 
-**基準の記録**（`build-qa/evidence/base/`。Git 管理外）。基準コミットを `git archive` で別フォルダーへ書き出し（`build-qa/base-src`）、記録用のツール `fmlume-qa` だけを足して、新しいビルドフォルダー（`build-qa/base`、Unix Makefiles、自動コピー OFF を確認）でビルドしました。
+**基準の記録**（`../CheebowAudioKit/evidence/FMLUME/build-qa/evidence/base/`。Git 管理外）。基準コミットを `git archive` で別フォルダーへ書き出し（`build-qa/base-src`）、記録用のツール `fmlume-qa` だけを足して、新しいビルドフォルダー（`build-qa/base`、Unix Makefiles、自動コピー OFF を確認）でビルドしました。
 
 | 記録 | 内容 |
 |---|---|
@@ -246,7 +246,7 @@ SONOVEIL（R-03）、FXtend（R-6）、POLYBRISK（C 案）と同じ問題が FM
 | しばらく動かしたあと（無音）、音色を入れ替えて発音 | 2 つの現象があります（下） |
 
 1. **フィルターの引きずり（切り替えから何秒たっていても起きる）。** ボイスの経路は、最後の音が消えて 0.25 秒たつと処理を止め、グローバルフィルターの係数のスムージング（時定数 2 ms）もそこで止まります。無音の間に音色を入れ替えると、次の発音の頭の数ミリ秒で、前の音色のカットオフ・レゾナンス・ドライブから新しい値へ滑ります。全音色での測定（履歴に依存しない音色 × 前の音色 4 つ = 266 通り、エフェクトなしで比較）では、0.1.0 の動作で 38 通りが基準と一致せず、35 通りで最初の 30 ms のサンプルの差がピークの 1 % を超えました（最大 62 %）。音量の差は小さく、最初の 30 ms で最大 0.70 dB、ピークで最大 +0.40 dB です。切り替えから 10 ms 後、200 ms 後、2 秒後のどれでも同じ結果でした。
-2. **エフェクトの切り替え（切り替えの直後だけ）。** エフェクトの並びと ON/OFF が変わると、チェーンの出力を 5 ms 下げて切り替え、5 ms 上げます（D-012）。両方の音色で ON のエフェクトは、パラメーターが数十 ms でスムージングされます。エフェクトとゲートは無音の間も動いているので、**切り替えから 10 ms 以内（パラメーターは数十 ms 以内）に発音した場合にだけ**、最初の音に出ます。基準コミットのエンジンでの測定（ファクトリーの音色のまま、1 つおきの音色、前の音色 3 つ。`build-qa/evidence/base/switch-gap-scan.txt`）では、切り替えと同じブロックで発音した場合、最初の 30 ms の音量差が 1 dB を超える組み合わせが 73 のうち 14（最大 −3.9 dB）、5 ms 後で 4、10 ms 後と 20 ms 後で 0 でした。それ以降にも 1 通りだけ 1 dB を超える組み合わせが出ます（Click Organ、最大 −1.5 dB）が、これはコーラスの内部の LFO の位置の違いで、切り替えとは別の性質です（§7.2 の参考）。
+2. **エフェクトの切り替え（切り替えの直後だけ）。** エフェクトの並びと ON/OFF が変わると、チェーンの出力を 5 ms 下げて切り替え、5 ms 上げます（D-012）。両方の音色で ON のエフェクトは、パラメーターが数十 ms でスムージングされます。エフェクトとゲートは無音の間も動いているので、**切り替えから 10 ms 以内（パラメーターは数十 ms 以内）に発音した場合にだけ**、最初の音に出ます。基準コミットのエンジンでの測定（ファクトリーの音色のまま、1 つおきの音色、前の音色 3 つ。`../CheebowAudioKit/evidence/FMLUME/build-qa/evidence/base/switch-gap-scan.txt`）では、切り替えと同じブロックで発音した場合、最初の 30 ms の音量差が 1 dB を超える組み合わせが 73 のうち 14（最大 −3.9 dB）、5 ms 後で 4、10 ms 後と 20 ms 後で 0 でした。それ以降にも 1 通りだけ 1 dB を超える組み合わせが出ます（Click Organ、最大 −1.5 dB）が、これはコーラスの内部の LFO の位置の違いで、切り替えとは別の性質です（§7.2 の参考）。
 
 POLYBRISK では、エフェクトが idle の間は状態が止まるので「何秒たっても引きずる」箇所が多くありました。FMLUME では、それに当たるのはフィルターだけです。
 
@@ -266,7 +266,7 @@ POLYBRISK では、エフェクトが idle の間は状態が止まるので「�
 | 位相やクロックを無条件にリセットしない | 位相、クロック、ゲートには触れません。同じ音色を無音の間に読み込み直しても、100 ms 以降の出力は変わりません（自走する部分を持つ音色を含む） |
 | オーディオスレッドの負荷を増やさない | ブロックごとに atomic の読み取り 1 回。該当するブロックでは、ボイス 32 個の確認と代入 4 つ。確保なし（テスト） |
 
-**結果（修正後）。** `FMLUME_SOUNDSWITCH_FULL=1` での全音色の測定です（`build-qa/evidence/final/soundswitch-full.log`）。
+**結果（修正後）。** `FMLUME_SOUNDSWITCH_FULL=1` での全音色の測定です（`../CheebowAudioKit/evidence/FMLUME/build-qa/evidence/final/soundswitch-full.log`）。
 
 | 測定 | 0.1.0 の動作 | 修正後 |
 |---|---|---|
@@ -312,7 +312,7 @@ POLYBRISK では、エフェクトが idle の間は状態が止まるので「�
 | 項目 | 結果 |
 |---|---|
 | バージョン | 0.1.0 のまま |
-| プラグイン識別子 | `CMakeLists.txt` の該当行は変更していません。最終のビルドの AU / VST3 / Standalone で、Bundle ID、バージョン、AU の type / subtype / manufacturer / name / version、VST3 のクラス ID 2 つが、基準の記録と一致（`identifiers.txt` の中身が一致）。**訂正: `build-qa/evidence/final/summary.txt` には「identifiers: DIFFERENT」と記録されています。比較のスクリプトが、見出しの行に成果物のパス（相対と絶対）を書いていたためで、違っていたのはその 3 行だけでした。識別子そのものは一致しています。比較は、パスに左右されない形に直しました（`MAINTENANCE_FIX_REPORT.md` §5）** |
+| プラグイン識別子 | `CMakeLists.txt` の該当行は変更していません。最終のビルドの AU / VST3 / Standalone で、Bundle ID、バージョン、AU の type / subtype / manufacturer / name / version、VST3 のクラス ID 2 つが、基準の記録と一致（`identifiers.txt` の中身が一致）。**訂正: `../CheebowAudioKit/evidence/FMLUME/build-qa/evidence/final/summary.txt` には「identifiers: DIFFERENT」と記録されています。比較のスクリプトが、見出しの行に成果物のパス（相対と絶対）を書いていたためで、違っていたのはその 3 行だけでした。識別子そのものは一致しています。比較は、パスに左右されない形に直しました（`MAINTENANCE_FIX_REPORT.md` §5）** |
 | パラメーターの ID・順序・範囲・既定値・表示 | 22 個とも基準と一致（`parameters.txt` がバイト単位で一致。正しい数値の文字列からの変換結果を含む） |
 | プリセット形式、状態形式 | 変更なし。全 152 音色の状態の JSON と、状態のバイナリー 8 個が、基準とバイト単位で一致 |
 | 旧バージョンが保存し得る状態 | 0.1.0 のソースのビルドが書いた状態 8 個（`tests/Fixtures/state-0.1.0/`）が、バイト単位で同じ状態に戻ります。`schemaVersion` 0 / 1 のプリセット、Morph 時代の状態、新しい版のプリセット（未知の値）は、既存のテストのまま通ります |
@@ -347,7 +347,7 @@ POLYBRISK では、エフェクトが idle の間は状態が止まるので「�
 
 検証用のビルドは、すべて `CLAUDE.md` の手順（引数は配列、自動コピー OFF を `CMakeCache.txt` と生成されたビルド設定で確認、Unix Makefiles）で、Git 管理外の新しいフォルダー（`build-qa/base`、`work`、`asan`、`tsan`、`mut`、`final`）に作りました。既存の `build`、`build-dist`、`build-core`、`build-asan`、`build-tsan`、`build-x86` は、ビルドしていません。
 
-最終のコード（作業ツリー）での結果です（`build-qa/final.sh`、記録は `build-qa/evidence/final/`）。
+最終のコード（作業ツリー）での結果です（`../CheebowAudioKit/evidence/FMLUME/build-qa/final.sh`、記録は `../CheebowAudioKit/evidence/FMLUME/build-qa/evidence/final/`）。
 
 | 検証 | 結果 |
 |---|---|
@@ -373,7 +373,7 @@ POLYBRISK では、エフェクトが idle の間は状態が止まるので「�
 
 ### 10.3 修正を外す確認
 
-作業ツリーの写し（`build-qa/mut-src`）の上で、修正を 1 か所ずつ外し、対応するテストが失敗することを確かめました（`build-qa/mutate.py`、記録は `build-qa/evidence/mutation.log`）。
+作業ツリーの写し（`build-qa/mut-src`）の上で、修正を 1 か所ずつ外し、対応するテストが失敗することを確かめました（`../CheebowAudioKit/evidence/FMLUME/build-qa/mutate.py`、記録は `build-qa/evidence/mutation.log`）。
 
 **33 通りのうち 32 通りを検出しました。** 修正を外さない状態（対照）では、対象の 13 グループが全件成功します。最後に元へ戻した写しのビルドも成功しています。
 
@@ -422,7 +422,7 @@ POLYBRISK では、エフェクトが idle の間は状態が止まるので「�
 
 ## 11. インストール済みプラグインとユーザーデータの前後比較
 
-**変更はありません。** 作業の前、基準のビルドのあと、修正の途中、最終検証のあと、修正を外す確認のあとに、次の場所のファイルの一覧、更新時刻、サイズ、SHA-256 を記録して比べ、すべて作業の前と一致しました（`build-qa/evidence/installed-*.txt`、`final/installed-after*.txt`。記録するスクリプトは `build-qa/evidence/snap.sh`）。
+**変更はありません。** 作業の前、基準のビルドのあと、修正の途中、最終検証のあと、修正を外す確認のあとに、次の場所のファイルの一覧、更新時刻、サイズ、SHA-256 を記録して比べ、すべて作業の前と一致しました（`build-qa/evidence/installed-*.txt`、`final/installed-after*.txt`。記録するスクリプトは `../CheebowAudioKit/evidence/FMLUME/build-qa/evidence/snap.sh`）。
 
 | 場所 | 作業の前 |
 |---|---|
@@ -434,7 +434,7 @@ POLYBRISK では、エフェクトが idle の間は状態が止まるので「�
 
 守ったことです。
 
-- 検証用のビルドは、すべて Git 管理外の新しいフォルダー（`build-qa/…`）に作りました。構成のたびに、`CMakeCache.txt` の `FMLUME_COPY_PLUGIN:BOOL=OFF`、Unix Makefiles、生成されたビルド設定にコピーの手順がないことを確かめています（`build-qa/configure.sh`）。CMake の引数は、配列または個別の引数で渡しました。
+- 検証用のビルドは、すべて Git 管理外の新しいフォルダー（`build-qa/…`）に作りました。構成のたびに、`CMakeCache.txt` の `FMLUME_COPY_PLUGIN:BOOL=OFF`、Unix Makefiles、生成されたビルド設定にコピーの手順がないことを確かめています（`../CheebowAudioKit/evidence/FMLUME/build-qa/configure.sh`）。CMake の引数は、配列または個別の引数で渡しました。
 - 既存の `build`、`build-dist`、`build-core`、`build-asan`、`build-tsan`、`build-x86` は、ビルドしていません（作業の最初に、証跡のフォルダーを誤って `build/` の中に作り、すぐ `build-qa/` へ移しました。`build/` のほかのファイルには触れていません）。
 - テスト、開発ツール、pluginval は、`HOME` と `CFFIXED_USER_HOME` を一時フォルダーに向けて実行しました。
 - インストール、コピー、署名、公証、インストーラーの実行、AU のシステムへの登録はしていません。

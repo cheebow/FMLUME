@@ -10,7 +10,7 @@ Kit の段階 6F-4。SDK を 0.6.0 → 0.8.0（`3341602`。無効な値の欄は
 
 Kit の段階 6E-2。SDK を 0.1.0 → 0.5.0（コミット `3a488a7`、Core の変更の確認だけ）→ 0.6.0（`4fc25d3`、共通 UI）に上げ、`Source/UI/Common` を Kit の共通 UI の上の薄い層にした。版（0.1.1）、識別子、パラメーター、形式、音色、DSP は変えていない。リリース、署名、公証、インストールはしていない。詳細は `../CheebowAudioKit/docs/COMMONIZATION_6E_2_FMLUME_REPORT.md`。
 
-| 項目 | 結果（ビルドは `../CheebowAudioKit/build/s6e2/`、Unix Makefiles、自動コピー OFF を確認） |
+| 項目 | 結果（ビルドは `../CheebowAudioKit/evidence/s6e2/`、Unix Makefiles、自動コピー OFF を確認） |
 |---|---|
 | `FMLUMETests` | arm64、x86_64（Rosetta 2）とも 97 ケース・18,258 件、失敗 0 |
 | `FMLUMEPluginTests` | arm64、x86_64（Rosetta 2）とも 27 ケース・2,516 件、失敗 0（新しい `uikit` の 5 ケース。ダイアログは子プロセス） |
@@ -23,7 +23,7 @@ Kit の段階 6E-2。SDK を 0.1.0 → 0.5.0（コミット `3a488a7`、Core の
 
 ## 0.1.1 のリリース候補（2026-12-03、D-066 / D-067）
 
-版の番号を 0.1.1 にし（`CMakeLists.txt` の 1 行）、x86_64 で不合格だった状態の復元テストの期待値を見直した（製品の動作は変えていない。D-066）。ビルドと検証は CheebowAudioKit の `build/rc011/`（Universal、製品版の識別子、自動コピー OFF を確認）。詳細は `../CheebowAudioKit/docs/FMLUME_RELEASE_CANDIDATE_011_REPORT.md`。
+版の番号を 0.1.1 にし（`CMakeLists.txt` の 1 行）、x86_64 で不合格だった状態の復元テストの期待値を見直した（製品の動作は変えていない。D-066）。ビルドと検証は CheebowAudioKit の `build/rc011/`（今は `evidence/rc011/`）（Universal、製品版の識別子、自動コピー OFF を確認）。詳細は `../CheebowAudioKit/docs/FMLUME_RELEASE_CANDIDATE_011_REPORT.md`。
 
 | 項目 | 結果 |
 |---|---|

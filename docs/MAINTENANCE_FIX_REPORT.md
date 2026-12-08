@@ -46,7 +46,7 @@
 
 製品のコードに計測のための処理は足していません。`HostNotifier`、D-065、FX の切り替え、`FileStamp`、`SafeFile`、`.lock`、FM 合成とモジュレーション、Sound Explorer、旧形式の読み込みには触れていません。依存ライブラリも変えていません。
 
-Git 管理外の検証用のファイル: `build-qa/fix.sh`（今回の検証一式）、`build-qa/fix-mutate.py`（修正を外す確認）、`build-qa/fix-split.py`（D-065 を外した木を作る）、記録は `build-qa/fix-evidence/`。
+Git 管理外の検証用のファイル: `../CheebowAudioKit/evidence/FMLUME/build-qa/fix.sh`（今回の検証一式）、`../CheebowAudioKit/evidence/FMLUME/build-qa/fix-mutate.py`（修正を外す確認）、`../CheebowAudioKit/evidence/FMLUME/build-qa/fix-split.py`（D-065 を外した木を作る）、記録は `../CheebowAudioKit/evidence/FMLUME/build-qa/fix-evidence/`。
 
 ## 2. N-1: 異常な MIDI 入力からの回復
 
@@ -148,7 +148,7 @@ Git 管理外の検証用のファイル: `build-qa/fix.sh`（今回の検証一
 
 ### 2.5 修正を外す確認
 
-作業ツリーの写し（`build-qa/fix-mut-src`。Core だけをビルド）の上で、今回の修正を 1 か所ずつ外しました（`build-qa/fix-mutate.py`、記録は `build-qa/fix-evidence/mutation.log`）。修正を外さない状態と、最後に元へ戻した状態では、対象のグループが全件成功します。
+作業ツリーの写し（`build-qa/fix-mut-src`。Core だけをビルド）の上で、今回の修正を 1 か所ずつ外しました（`../CheebowAudioKit/evidence/FMLUME/build-qa/fix-mutate.py`、記録は `../CheebowAudioKit/evidence/FMLUME/build-qa/fix-evidence/mutation.log`）。修正を外さない状態と、最後に元へ戻した状態では、対象のグループが全件成功します。
 
 | # | 外した修正 | テスト | 結果 |
 |---|---|---|---|
@@ -258,7 +258,7 @@ Core の側（`FMLUMETests` の `realtime`）でも、エンジンについて�
 
 `MAINTENANCE_REPORT.md` の冒頭に、レビューのあとで訂正した箇所があることと、テストの件数がレビュー前のものであることを書きました。訂正は、もとの記載を消さずに「訂正:」として足しています。
 
-**識別子の比較。** 以前のスクリプト（`build-qa/final.sh`）は、成果物ごとの見出しに、ビルドフォルダーを含むパスを書いていました。基準の記録は相対パス、最終の記録は絶対パスだったので、識別子が同じでも「DIFFERENT」になっていました。逆に、この種の比較は、見出しをそろえるために行を取り除くと、識別子の変化まで見逃すおそれがあります。今回のスクリプト（`build-qa/fix.sh`）は、次のようにしました。
+**識別子の比較。** 以前のスクリプト（`../CheebowAudioKit/evidence/FMLUME/build-qa/final.sh`）は、成果物ごとの見出しに、ビルドフォルダーを含むパスを書いていました。基準の記録は相対パス、最終の記録は絶対パスだったので、識別子が同じでも「DIFFERENT」になっていました。逆に、この種の比較は、見出しをそろえるために行を取り除くと、識別子の変化まで見逃すおそれがあります。今回のスクリプト（`../CheebowAudioKit/evidence/FMLUME/build-qa/fix.sh`）は、次のようにしました。
 
 - 見出しは、成果物のフォルダーからの相対名（`VST3/FMLUME Dev.vst3` など）だけにする。ビルドフォルダーが違っても同じになる。値の行（Bundle ID、バージョン、AU の type / subtype / manufacturer / name / version、VST3 のクラス ID など）には手を加えない。
 - 基準コミットのビルド（`build-qa/base`）の成果物から、同じ方法で取り直したものと比べる。さらに、当時の基準の記録（見出しの行だけを同じ形に書き換えたもの）とも比べる。両方と一致したときだけ「identical」とする。
@@ -268,7 +268,7 @@ Core の側（`FMLUMETests` の `realtime`）でも、エンジンについて�
 
 ## 6. 通常の音声とテンポ同期への影響
 
-**ありません。** N-1 はスケジューラーとエンジンのイベントの受け取りを変えたので、基準コミット（`d835936`）のビルドの記録と、すべて比べ直しました（`fmlume-qa`。記録は `build-qa/fix-evidence/final/`）。
+**ありません。** N-1 はスケジューラーとエンジンのイベントの受け取りを変えたので、基準コミット（`d835936`）のビルドの記録と、すべて比べ直しました（`fmlume-qa`。記録は `../CheebowAudioKit/evidence/FMLUME/build-qa/fix-evidence/final/`）。
 
 | 比較 | 結果 |
 |---|---|
@@ -347,7 +347,7 @@ D-065 のコード（`SynthEngine.*` の該当部分、`Svf.h`、`PluginProcesso
 
 - `SynthEngine.cpp` は、コミット 1（`process` の先頭の持ち越しと、合流の部分）とコミット 2（D-065 の印を見る部分）に分かれます。間に別の行があり、別々のハンクになります。
 - N-3 のプロセッサーのテストには、D-065 の初期化が働くブロックを通す部分があります。使っているのは状態の復元とプリセットの読み込みだけで、D-065 の関数は呼ばないので、コミット 1 に入れられます（D-065 がない木でも、同じ手順で 0 件になります）。
-- `build-qa/fix-split.py` は、作業ツリーの写しから D-065 を外します。実際にコミットを分けたあと、コミット 1 の木がこのスクリプトの結果と同じになることを確かめられます。
+- `../CheebowAudioKit/evidence/FMLUME/build-qa/fix-split.py` は、作業ツリーの写しから D-065 を外します。実際にコミットを分けたあと、コミット 1 の木がこのスクリプトの結果と同じになることを確かめられます。
 
 ## 9. 持ち越し課題と未検証事項
 
@@ -414,9 +414,9 @@ D-065 のコード（`SynthEngine.*` の該当部分、`Svf.h`、`PluginProcesso
 
 ## 11. インストール済みプラグインとユーザーデータの前後比較
 
-**変更はありません。** 作業の前と、すべての検証を終えたあと（ディスクイメージを外したあと）に、`MAINTENANCE_REPORT.md` §11 と同じ場所（製品版、開発版、`~/Library/Application Support/FMLUME` と設定ファイル）のファイルの一覧、更新時刻、サイズ、SHA-256 を記録して比べました（`build-qa/fix-evidence/installed-before.txt`、`installed-after.txt`。検証スクリプトの途中の記録は `final/installed-after.txt`）。
+**変更はありません。** 作業の前と、すべての検証を終えたあと（ディスクイメージを外したあと）に、`MAINTENANCE_REPORT.md` §11 と同じ場所（製品版、開発版、`~/Library/Application Support/FMLUME` と設定ファイル）のファイルの一覧、更新時刻、サイズ、SHA-256 を記録して比べました（`../CheebowAudioKit/evidence/FMLUME/build-qa/fix-evidence/installed-before.txt`、`installed-after.txt`。検証スクリプトの途中の記録は `final/installed-after.txt`）。
 
-- 作業の前の記録は、最初の品質改善作業の前の記録（`build-qa/evidence/installed-before.txt`）と一致しました。
+- 作業の前の記録は、最初の品質改善作業の前の記録（`../CheebowAudioKit/evidence/FMLUME/build-qa/evidence/installed-before.txt`）と一致しました。
 - 作業のあとの記録は、作業の前の記録と一致しました。
 
 守ったことです。

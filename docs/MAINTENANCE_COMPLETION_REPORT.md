@@ -66,7 +66,7 @@
 
 ### 2.3 コミットの作り方
 
-作業用ブランチ `maintenance/quality-improvement` で作りました。`PluginProcessor.cpp` の隣り合う 2 行のように、ハンクを行単位で分ける必要があるファイルは、`build-qa/fix-split.py`（検証済みの、D-065 を外すスクリプト）を最終の木の写しに適用した結果をコミット 1 に入れ、最終の内容をコミット 2 に入れる形で分けました。文書（`DECISIONS.md`、`TEST_PLAN.md`）も同じ方法で分けています。
+作業用ブランチ `maintenance/quality-improvement` で作りました。`PluginProcessor.cpp` の隣り合う 2 行のように、ハンクを行単位で分ける必要があるファイルは、`../CheebowAudioKit/evidence/FMLUME/build-qa/fix-split.py`（検証済みの、D-065 を外すスクリプト）を最終の木の写しに適用した結果をコミット 1 に入れ、最終の内容をコミット 2 に入れる形で分けました。文書（`DECISIONS.md`、`TEST_PLAN.md`）も同じ方法で分けています。
 
 ### 2.4 文書の訂正（最終レビュー §6）
 
@@ -100,7 +100,7 @@
 
 ## 4. 最終検証結果
 
-検証は、**コミットした木を `git archive` で取り出したもの**（`build-qa/complete-c1-export`、`build-qa/complete-c2-export`。`external/JUCE` は既存の submodule へのリンク）に対して行いました。ビルドフォルダーは、すべて今回のために新しく構成したものです（Git 管理外、Unix Makefiles、引数は配列）。構成のあと、ビルドの前に、`CMakeCache.txt` の `FMLUME_COPY_PLUGIN:BOOL=OFF`、`JUCE_COPY_PLUGIN_AFTER_BUILD:BOOL=OFF`、`CMAKE_GENERATOR:INTERNAL=Unix Makefiles`、生成されたビルド設定に `copyDir.cmake` と `Audio/Plug-Ins` がないことを確かめています。既存の `build`、`build-dist` などはビルドしていません。テストと pluginval は、`HOME` と `CFFIXED_USER_HOME` を一時フォルダーに向けて実行しました。記録は `build-qa/complete-evidence/` にあります。
+検証は、**コミットした木を `git archive` で取り出したもの**（`build-qa/complete-c1-export`、`build-qa/complete-c2-export`。`external/JUCE` は既存の submodule へのリンク）に対して行いました。ビルドフォルダーは、すべて今回のために新しく構成したものです（Git 管理外、Unix Makefiles、引数は配列）。構成のあと、ビルドの前に、`CMakeCache.txt` の `FMLUME_COPY_PLUGIN:BOOL=OFF`、`JUCE_COPY_PLUGIN_AFTER_BUILD:BOOL=OFF`、`CMAKE_GENERATOR:INTERNAL=Unix Makefiles`、生成されたビルド設定に `copyDir.cmake` と `Audio/Plug-Ins` がないことを確かめています。既存の `build`、`build-dist` などはビルドしていません。テストと pluginval は、`HOME` と `CFFIXED_USER_HOME` を一時フォルダーに向けて実行しました。記録は `../CheebowAudioKit/evidence/FMLUME/build-qa/complete-evidence/` にあります。
 
 ### 4.1 コミット 1（`build-qa/complete-c1`）
 
@@ -135,7 +135,7 @@
 
 ### 4.3 今回は再実行していないもの（既存の記録を利用）
 
-ご指示のとおり、製品のコードが最終レビュー済みのものと一致している（§3）ので、次は繰り返していません。記録は `build-qa/fix-evidence/` にあり、内容は修正報告書 §3、§6、§7 のとおりです。
+ご指示のとおり、製品のコードが最終レビュー済みのものと一致している（§3）ので、次は繰り返していません。記録は `../CheebowAudioKit/evidence/FMLUME/build-qa/fix-evidence/` にあり、内容は修正報告書 §3、§6、§7 のとおりです。
 
 - 基準コミットとの比較: 全 152 音色 × 4 条件のレンダリング、テンポ同期 1,824 通り、WAV 152 本、状態、パラメーター定義、識別子（すべてバイト単位で一致）
 - UI の画像
@@ -372,11 +372,11 @@
 - `MAINTENANCE_REPORT.md` §12 の 7（`FMLUMEPluginTests` が CI で動くか）は、これで確認できました。テストを外したり、無効にしたりはしていません。
 - 実行時間は、これまでの 4〜6 分から約 14 分に延びました（ビルドするターゲットとテストが増えたためです）。
 - CI が確かめたのは、Xcode でのビルドと `ctest` です。サニタイザー、pluginval、配布ビルド、署名は、CI では行っていません。
-- 記録は `build-qa/complete-evidence/ci-run.json`、`ci-run.log` にあります（Git 管理外）。
+- 記録は `../CheebowAudioKit/evidence/FMLUME/build-qa/complete-evidence/ci-run.json`、`ci-run.log` にあります（Git 管理外）。
 
 ## 15. インストール済み製品とユーザーデータの前後比較
 
-作業の前と、すべての検証を終えたあとに、次の場所のファイルの一覧、更新時刻、サイズ、SHA-256 を記録して比べました。**変更はありません**（2 つの記録がバイト単位で一致。`build-qa/complete-evidence/installed-before.txt`、`installed-after-verify.txt`）。作業の前の記録は、最終レビューの前の記録とも一致しています。**push と GitHub Actions の確認を終えたあとにも記録し直し、作業の前の記録と一致することを確かめました**（`installed-after.txt`）。
+作業の前と、すべての検証を終えたあとに、次の場所のファイルの一覧、更新時刻、サイズ、SHA-256 を記録して比べました。**変更はありません**（2 つの記録がバイト単位で一致。`../CheebowAudioKit/evidence/FMLUME/build-qa/complete-evidence/installed-before.txt`、`installed-after-verify.txt`）。作業の前の記録は、最終レビューの前の記録とも一致しています。**push と GitHub Actions の確認を終えたあとにも記録し直し、作業の前の記録と一致することを確かめました**（`installed-after.txt`）。
 
 - `/Library/Audio/Plug-Ins/VST3/FMLUME.vst3`、`/Library/Audio/Plug-Ins/Components/FMLUME.component`、`/Applications/FMLUME.app`
 - `~/Library/Audio/Plug-Ins/VST3/FMLUME Dev.vst3`、`~/Library/Audio/Plug-Ins/Components/FMLUME Dev.component`

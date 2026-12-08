@@ -29,7 +29,7 @@
 
 ### 1.1 再実行・追加実験（このレビューで実際に動かしたもの）
 
-検証用のビルドは、新しいフォルダー `build-qa/review`（Git 管理外）に、Unix Makefiles、引数は配列、自動コピー OFF で構成しました。ビルドの前に、`CMakeCache.txt` の `FMLUME_COPY_PLUGIN:BOOL=OFF`、`CMAKE_GENERATOR:INTERNAL=Unix Makefiles`、生成されたビルド設定に `copyDir.cmake` と `Audio/Plug-Ins` がないことを確かめています。ビルドしたのは `FMLUMETests` と `FMLUMEPluginTests` の 2 つのターゲットだけです（プラグイン本体はビルドしていません）。既存の `build`、`build-dist` などはビルドしていません。記録は `build-qa/review-evidence/` にあります。
+検証用のビルドは、新しいフォルダー `build-qa/review`（Git 管理外）に、Unix Makefiles、引数は配列、自動コピー OFF で構成しました。ビルドの前に、`CMakeCache.txt` の `FMLUME_COPY_PLUGIN:BOOL=OFF`、`CMAKE_GENERATOR:INTERNAL=Unix Makefiles`、生成されたビルド設定に `copyDir.cmake` と `Audio/Plug-Ins` がないことを確かめています。ビルドしたのは `FMLUMETests` と `FMLUMEPluginTests` の 2 つのターゲットだけです（プラグイン本体はビルドしていません）。既存の `build`、`build-dist` などはビルドしていません。記録は `../CheebowAudioKit/evidence/FMLUME/build-qa/review-evidence/` にあります。
 
 | 検証 | 結果 |
 |---|---|
@@ -46,11 +46,11 @@
 | 追加の構成試験 2 通り | どちらも期待どおり。§7 |
 | インストール済みプラグインとユーザーデータの前後比較 | 変更なし。§11 |
 
-追加実験は、すべてスクラッチ用のフォルダー（リポジトリの外）で行いました。エンジンの実験は、ビルド済みの `libFMLUMECore.a` に小さなプログラムをリンクしたものです。プロセッサーの実験は、`FMLUMEPluginTests` のオブジェクトファイルに、テストの代わりの計測プログラムをリンクしました。修正案は `Source` の写しの上で試し、作業ツリーには入れていません（差分は `build-qa/review-evidence/proposed-flood-fix.diff`）。テストと実験は、`HOME` と `CFFIXED_USER_HOME` を一時フォルダーに向けて実行しました。
+追加実験は、すべてスクラッチ用のフォルダー（リポジトリの外）で行いました。エンジンの実験は、ビルド済みの `libFMLUMECore.a` に小さなプログラムをリンクしたものです。プロセッサーの実験は、`FMLUMEPluginTests` のオブジェクトファイルに、テストの代わりの計測プログラムをリンクしました。修正案は `Source` の写しの上で試し、作業ツリーには入れていません（差分は `../CheebowAudioKit/evidence/FMLUME/build-qa/review-evidence/proposed-flood-fix.diff`）。テストと実験は、`HOME` と `CFFIXED_USER_HOME` を一時フォルダーに向けて実行しました。
 
 ### 1.2 既存の記録を確認したもの（再実行していません）
 
-`build-qa/evidence/final/` の記録を読み、件数と結果が修正報告書と合うことを確かめました。
+`../CheebowAudioKit/evidence/FMLUME/build-qa/evidence/final/` の記録を読み、件数と結果が修正報告書と合うことを確かめました。
 
 | 記録 | 確認したこと |
 |---|---|
@@ -63,7 +63,7 @@
 | 全音色の切り替えの測定 | 成功 |
 | UI スクリーンショット | 20 枚中 19 枚一致 |
 
-記録と報告書の食い違いが 1 つあります。`summary.txt` には「identifiers: DIFFERENT」とありますが、基準と最終の `identifiers.txt` を比べると、違うのは見出しの行（成果物のパスが相対か絶対か）の 3 行だけで、識別子そのものは一致しています。報告書 §9 の「一致」は正しく、`build-qa/final.sh` の比較の仕方が原因です。
+記録と報告書の食い違いが 1 つあります。`summary.txt` には「identifiers: DIFFERENT」とありますが、基準と最終の `identifiers.txt` を比べると、違うのは見出しの行（成果物のパスが相対か絶対か）の 3 行だけで、識別子そのものは一致しています。報告書 §9 の「一致」は正しく、`../CheebowAudioKit/evidence/FMLUME/build-qa/final.sh` の比較の仕方が原因です。
 
 **M24 が未検出だった理由は妥当です。** `writeFile` は `finish()` の結果を見て戻り（`SafeFile.cpp:237`）、そのあとの `publishAsNew()` / `publishOver()` も、書き込みに失敗していれば公開を断ります（`:217`、`:225`）。片方を外しても結果が変わらないので、テストでは区別できません。両方を外す M24b が検出されているので、保護そのものは確かめられています。
 
@@ -253,7 +253,7 @@ Note Off を 1 サンプル後へ移すのは、同じ高さの Note On が**同
 - 修正報告書 §3 の 5 の「捨てたあとに All Notes Off を入れ、スケジューラーは満杯でも Note Off / All Notes Off / All Sound Off を通す」は、コントローラーで埋まった場合に限って正しい記述です。§5.2 と U-8 も含めて、範囲を書き直してください（コミット 3）。
 - 「異常な入力では、確実に鳴りっぱなしから回復できること」を重く見るなら、今回のコミットで直せる大きさです。
 
-**最小限の修正案**（作業用コピーで確認済み。差分は `build-qa/review-evidence/proposed-flood-fix.diff`）。個々のイベントを守るのではなく、「音を止めるイベントを 1 つでも捨てたら、そのブロックの最後で全部離す」形です。
+**最小限の修正案**（作業用コピーで確認済み。差分は `../CheebowAudioKit/evidence/FMLUME/build-qa/review-evidence/proposed-flood-fix.diff`）。個々のイベントを守るのではなく、「音を止めるイベントを 1 つでも捨てたら、そのブロックの最後で全部離す」形です。
 
 - `Performer::schedule`: 音を止めるイベント（Note Off、All Notes Off、All Sound Off）を入れられなかったとき、印を立てる。
 - `Performer::process`: 出力を並べたあと、印が立っていれば、待機中の Note On を捨て、押鍵の記録（`chordCount`、`outRef`、アルペジエーターの保持音）を消し、出力の最後に All Notes Off（ブロックの最後のサンプル）を足す。出力の領域は 1,024 件で、待ち行列の 512 件より大きいので、必ず入ります。
@@ -371,7 +371,7 @@ POLYBRISK / FXtend の S-2 に当たる処理が要らないという判断は�
 | N-1 | ノートだけの大量入力（1 ブロックに「押して離す」が約 512 組超）と、0 サンプルのブロックからの持ち越しのあふれで、Note Off と All Notes Off が失われる。0.1.0 と同じ動作。あとの All Notes Off で回復する（§5.2） | 修正案とテスト案は §5.2。直す場合はコミット 1。直さない場合も、修正報告書の記述の訂正は必要 |
 | N-2 | 一覧の走査が、`._<名前>.fmlume`（macOS が exFAT / FAT に作る付属ファイル）を壊れたプリセットとして数える。そのため、exFAT / FAT32 の上で並行保存のテストが 1 件失敗する。製品のフォルダー（APFS）では起きない（§4.3） | `presetFilesIn` で、名前が `._` で始まるファイルを飛ばす。テストは、3 つのディスクイメージで通ることを確認する |
 | N-3 | テストの確保の計測が `operator new` だけで、直接の `malloc` / `realloc` / `free` が見えない。今回 `malloc_logger` で計測し直して 0 件を確認済み（§5.3） | `AllocationScope` を、POLYBRISK と同じ `malloc_logger` 併用に替える |
-| N-4 | 修正報告書の記述の訂正。(a) §3 の 5、§5.2、U-8: イベントのあふれの対策の範囲（N-1）。(b) §13 の「未検証」: ディスクイメージでの結果（§4.3）。(c) `build-qa/final.sh` の識別子の比較が、パスの表記の違いで「DIFFERENT」と出る（§1.2） | (a)(b) はコミット 3。(c) は Git 管理外のスクリプト |
+| N-4 | 修正報告書の記述の訂正。(a) §3 の 5、§5.2、U-8: イベントのあふれの対策の範囲（N-1）。(b) §13 の「未検証」: ディスクイメージでの結果（§4.3）。(c) `../CheebowAudioKit/evidence/FMLUME/build-qa/final.sh` の識別子の比較が、パスの表記の違いで「DIFFERENT」と出る（§1.2） | (a)(b) はコミット 3。(c) は Git 管理外のスクリプト |
 | N-5 | `fmlume-uisnap` が、書かなかったファイルを終了コードに反映するのは全ページの経路だけ（§7） | `--icon`、`--guide`、`--check-edited` でも反映する |
 | N-6 | `fmlume-uisnap --check-edited` の期待値が、D-060 より前のまま（§7） | ツールの期待値を「復元後も編集済み」に直す |
 
@@ -392,12 +392,12 @@ POLYBRISK / FXtend の S-2 に当たる処理が要らないという判断は�
 
 ## 11. インストール済みプラグインとユーザーデータ
 
-レビューの前後で、修正報告書と同じ場所（製品版、開発版、`~/Library/Application Support/FMLUME` と設定ファイル）のファイルの一覧、更新時刻、サイズ、SHA-256 を記録して比べました。記録は `build-qa/review-evidence/installed-before.txt` と `installed-after.txt` です。
+レビューの前後で、修正報告書と同じ場所（製品版、開発版、`~/Library/Application Support/FMLUME` と設定ファイル）のファイルの一覧、更新時刻、サイズ、SHA-256 を記録して比べました。記録は `../CheebowAudioKit/evidence/FMLUME/build-qa/review-evidence/installed-before.txt` と `installed-after.txt` です。
 
-- レビューの前の記録は、実装担当者の作業前の記録（`build-qa/evidence/installed-before.txt`）と一致しました。
+- レビューの前の記録は、実装担当者の作業前の記録（`../CheebowAudioKit/evidence/FMLUME/build-qa/evidence/installed-before.txt`）と一致しました。
 - レビューのあとの記録（すべての検証と実験を終え、ディスクイメージを外したあとに取得）は、レビューの前の記録と一致しました。**インストール済みのプラグインとユーザーデータは、変わっていません。**
 - 作業ツリーの差分は、レビューの前と同じ 27 ファイル（806 行の追加、147 行の削除）で、増えたのは本書だけです。
-- レビューで作ったものは、`build-qa/review`（検証用のビルド）と `build-qa/review-evidence`（記録）で、どちらも Git 管理外です。ディスクイメージと実験用のプログラムは、リポジトリの外のスクラッチ用フォルダーに置き、ディスクイメージは外してあります。
+- レビューで作ったものは、`build-qa/review`（検証用のビルド）と `../CheebowAudioKit/evidence/FMLUME/build-qa/review-evidence`（記録）で、どちらも Git 管理外です。ディスクイメージと実験用のプログラムは、リポジトリの外のスクラッチ用フォルダーに置き、ディスクイメージは外してあります。
 
 ## 12. コミットの分割案
 
