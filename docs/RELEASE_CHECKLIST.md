@@ -9,7 +9,7 @@
 - [ ] `fmlume-presetgen Resources/Presets --check` が問題 0 件（全マクロの可聴性、音量）
 - [ ] `fmlume-uisnap --check-keys` が問題 0 件（ホストのキー操作を奪わない）
 - [ ] Intel 向けコード: テスト一式を x86_64 でビルドし、Rosetta 上で全件合格
-- [ ] `python3 scripts/build_guide.py --check`（使い方ページが `docs/USER_GUIDE.md` と一致）
+- [ ] `python3 scripts/build_guide.py --check`（`docs/USER_GUIDE.md` の書き方と画像。Web 版の使い方のページは、シリーズの公式サイトで作り直して公開する）
 
 ## 2. 実機確認（自動化できないもの）
 - [ ] DAW での認識・発音・オートメーション・プロジェクトの保存と再読込・書き出し（`docs/TEST_PLAN.md` の HOST-01。Cubase / Logic Pro ほか）
