@@ -2,6 +2,7 @@
 #include "Core/PatchController.h"
 #include "DSP/FM/SynthEngine.h"
 #include "Plugin/HostNotifier.h"
+#include "Plugin/KeyboardDisplayFeed.h"
 #include "Presets/PresetManager.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <mutex>
@@ -109,6 +110,9 @@ public:
     void setUiModWheel (float v) noexcept { uiMod.store (v); uiModDirty.store (true); }
     bool takeMidiPitchBend (float& v) noexcept { if (! midiBendDirty.exchange (false)) return false; v = midiBend.load(); return true; }
     bool takeMidiModWheel (float& v) noexcept { if (! midiModDirty.exchange (false)) return false; v = midiMod.load(); return true; }
+    // Notes received as MIDI (an external keyboard, the host), for the on-screen keyboard's display. The editor
+    // starts and stops it and shows it from its timer (message thread); processBlock feeds it.
+    KeyboardDisplayFeed& getKeyboardDisplay() noexcept { return keyboardDisplay; }
 
     // Meters
     float getPeak (int ch) const { return engine.getPeak (ch); }
@@ -154,6 +158,7 @@ private:
     std::atomic<float> uiBend { 0.0f }, uiMod { 0.0f }, midiBend { 0.0f }, midiMod { 0.0f };
     std::atomic<bool> uiBendDirty { false }, uiModDirty { false }, midiBendDirty { false }, midiModDirty { false };
     std::atomic<bool> wasBypassed { false };
+    KeyboardDisplayFeed keyboardDisplay;
 
     std::vector<fmlume::MidiEvent> eventBuffer;
     std::vector<float> scratchR;

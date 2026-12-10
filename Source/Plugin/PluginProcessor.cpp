@@ -271,6 +271,7 @@ void FmlumeAudioProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffe
     // The engine is not run while bypassed; when processing resumes it first silences any voice
     // that was sounding (their note-offs may have been missed), so nothing hangs.
     wasBypassed.store (true, std::memory_order_relaxed);
+    for (const auto meta : midi) keyboardDisplay.push (meta.data, meta.numBytes); // keys still follow the MIDI
     midi.clear();
     buffer.clear();
 }
@@ -282,6 +283,10 @@ void FmlumeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const int numCh = buffer.getNumChannels();
     const int maxEvents = (int) eventBuffer.size();
     int numEvents = 0;
+
+    // The on-screen keyboard shows the notes received as MIDI (not the arpeggiator's). Display only: a lock-free
+    // queue to the editor, not an input of the engine.
+    for (const auto meta : midi) keyboardDisplay.push (meta.data, meta.numBytes);
 
     if (wasBypassed.exchange (false, std::memory_order_relaxed))
     {

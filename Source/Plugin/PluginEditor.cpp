@@ -25,6 +25,7 @@ FmlumeAudioProcessorEditor::FmlumeAudioProcessorEditor (FmlumeAudioProcessor& p)
     browser.onExport = [this] { fileDialog (true); };
 
     keyboardState.addListener (this);
+    processor.getKeyboardDisplay().start (keyboardState); // MIDI notes light the keys (shown from the timer)
     keyboard.setAvailableRange (lowestKey, highestKey);
     keyboard.setColour (juce::MidiKeyboardComponent::whiteNoteColourId, juce::Colour (0xffd9dde6));
     keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, ui::col::accent.withAlpha (0.75f));
@@ -59,6 +60,7 @@ FmlumeAudioProcessorEditor::~FmlumeAudioProcessorEditor()
     stopTimer();
     dialogs.closeAll(); // unanswered: nothing is saved after the editor has gone
     // Keys or the bend wheel may still be held on screen when the window closes.
+    processor.getKeyboardDisplay().stop (keyboardState);
     keyboardState.allNotesOff (0);
     processor.setUiPitchBend (0.0f);
     keyboardState.removeListener (this);
@@ -128,6 +130,7 @@ void FmlumeAudioProcessorEditor::timerCallback()
 {
     header.tick();
     processor.withModel ([] (PatchController& pc) { return pc.pollExplore(); }); // finished variations (bumps the model version)
+    processor.getKeyboardDisplay().show (keyboardState);
     float wheel = 0.0f;
     if (processor.takeMidiPitchBend (wheel)) bendWheel.setDisplayValue (wheel);
     if (processor.takeMidiModWheel (wheel)) modWheel.setDisplayValue (wheel);
@@ -150,8 +153,22 @@ void FmlumeAudioProcessorEditor::setStatus (const juce::String& text, bool error
     status.show ((error ? "! " : "") + text, error ? ui::kit::StatusLine::Tone::error : ui::kit::StatusLine::Tone::info, seconds * 1000);
 }
 
-void FmlumeAudioProcessorEditor::handleNoteOn (juce::MidiKeyboardState*, int, int note, float velocity) { processor.uiNote (note, velocity, true); }
-void FmlumeAudioProcessorEditor::handleNoteOff (juce::MidiKeyboardState*, int, int note, float) { processor.uiNote (note, 0.0f, false); }
+// Keys played on screen. A key lit for a MIDI note (KeyboardDisplayFeed::show) is not played again.
+void FmlumeAudioProcessorEditor::handleNoteOn (juce::MidiKeyboardState*, int channel, int note, float velocity)
+{
+    auto& display = processor.getKeyboardDisplay();
+    if (display.isShowing()) return;
+    display.screenKeyDown (channel, note);
+    processor.uiNote (note, velocity, true);
+}
+
+void FmlumeAudioProcessorEditor::handleNoteOff (juce::MidiKeyboardState*, int channel, int note, float)
+{
+    auto& display = processor.getKeyboardDisplay();
+    if (display.isShowing()) return;
+    display.screenKeyUp (channel, note);
+    processor.uiNote (note, 0.0f, false);
+}
 
 void FmlumeAudioProcessorEditor::savePresetDialog()
 {

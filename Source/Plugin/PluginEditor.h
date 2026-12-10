@@ -24,6 +24,7 @@ public:
     ui::kit::DialogOwner& getDialogs() noexcept { return dialogs; }
     ui::kit::StatusLine& getStatusLine() noexcept { return status; }
     ui::Header& getHeader() noexcept { return header; }
+    juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
     void openSaveDialog() { savePresetDialog(); }
 
 private:

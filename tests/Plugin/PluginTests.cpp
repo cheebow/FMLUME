@@ -1130,6 +1130,169 @@ FM_TEST ("uikeys", "On-screen key releases without their key press do not end a 
     }
 }
 
+FM_TEST ("uikeys", "MIDI notes light the on-screen keys (chords, repeats, channels, All Notes Off), are not played twice, and leave no key lit")
+{
+    // The editor shows the received notes from its timer; the tests call the same show() instead of a message loop.
+    auto p = sustaining();
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p->createEditor());
+    auto* ed = dynamic_cast<FmlumeAudioProcessorEditor*> (editor.get());
+    CHECK (ed != nullptr);
+    if (ed == nullptr) return;
+    auto& keys = ed->getKeyboardState();
+    auto& display = p->getKeyboardDisplay();
+    const auto play = [&] (std::initializer_list<juce::MidiMessage> messages, double seconds = 0.05) {
+        juce::MidiBuffer m;
+        int t = 0;
+        for (const auto& message : messages) m.addEvent (message, t++);
+        const double level = run (*p, seconds, &m);
+        display.show (keys);
+        return level;
+    };
+    const auto anyLit = [&] { for (int c = 1; c <= 16; ++c) for (int n = 0; n < 128; ++n) if (keys.isNoteOn (c, n)) return true; return false; };
+
+    // a note on channel 2 sounds and lights its key; its Note Off clears it
+    CHECK (play ({ juce::MidiMessage::noteOn (2, 64, (juce::uint8) 100) }, 0.5) > kSounding);
+    CHECK (keys.isNoteOn (2, 64));
+    // the key was lit, not played on screen: had it been, the Note Off below would leave the screen's copy sounding
+    play ({ juce::MidiMessage::noteOff (2, 64) });
+    CHECK (! keys.isNoteOn (2, 64));
+    CHECK (run (*p, 14.0) < kSilent);
+
+    // a chord, one key released, repeated strikes (a Note On again before its Note Off, then velocity-0 Note Off)
+    play ({ juce::MidiMessage::noteOn (1, 60, (juce::uint8) 90), juce::MidiMessage::noteOn (1, 64, (juce::uint8) 90), juce::MidiMessage::noteOn (1, 67, (juce::uint8) 90) });
+    CHECK (keys.isNoteOn (1, 60) && keys.isNoteOn (1, 64) && keys.isNoteOn (1, 67));
+    play ({ juce::MidiMessage::noteOff (1, 64), juce::MidiMessage::noteOn (1, 67, (juce::uint8) 70) });
+    CHECK (keys.isNoteOn (1, 60) && ! keys.isNoteOn (1, 64) && keys.isNoteOn (1, 67));
+    play ({ juce::MidiMessage::noteOn (1, 67, (juce::uint8) 0), juce::MidiMessage::noteOff (1, 67) });
+    CHECK (! keys.isNoteOn (1, 67));
+    // All Notes Off and All Sound Off clear their channel only
+    play ({ juce::MidiMessage::noteOn (3, 50, (juce::uint8) 90) });
+    play ({ juce::MidiMessage::allNotesOff (1) });
+    CHECK (! keys.isNoteOn (1, 60) && keys.isNoteOn (3, 50));
+    play ({ juce::MidiMessage::allSoundOff (3) });
+    CHECK (! anyLit());
+    CHECK (run (*p, 14.0) < kSilent);
+
+    // a key held on screen stays down through MIDI for the same key, and its release still ends its note
+    keys.noteOn (1, 72, 0.8f);
+    CHECK (run (*p, 0.5) > kSounding);
+    play ({ juce::MidiMessage::noteOn (1, 72, (juce::uint8) 90), juce::MidiMessage::noteOff (1, 72), juce::MidiMessage::allNotesOff (1) });
+    CHECK (keys.isNoteOn (1, 72));
+    keys.noteOff (1, 72, 0.0f);
+    CHECK (! keys.isNoteOn (1, 72));
+    CHECK (run (*p, 14.0) < kSilent);
+
+    // bypassed: the keys still follow the MIDI (no key stays lit because its Note Off came while bypassed)
+    play ({ juce::MidiMessage::noteOn (1, 55, (juce::uint8) 90) });
+    {
+        juce::AudioBuffer<float> buffer (2, 512);
+        juce::MidiBuffer m;
+        m.addEvent (juce::MidiMessage::noteOff (1, 55), 0);
+        p->processBlockBypassed (buffer, m);
+        display.show (keys);
+    }
+    CHECK (! keys.isNoteOn (1, 55));
+
+    // more than the queue holds between two timer calls: what was dropped may be a Note Off, so nothing stays lit
+    {
+        juce::MidiBuffer flood;
+        for (int i = 0; i < 1500; ++i) flood.addEvent (juce::MidiMessage::noteOn (1, 30 + i % 60, (juce::uint8) 90), i % 512);
+        for (int i = 0; i < 60; ++i) flood.addEvent (juce::MidiMessage::noteOff (1, 30 + i), 511);
+        run (*p, 0.01, &flood);
+        display.show (keys);
+        CHECK (! anyLit());
+        CHECK (run (*p, 16.0) < kSilent);
+    }
+
+    // with the display running, processBlock still allocates nothing
+    {
+        juce::AudioBuffer<float> buffer (2, 512);
+        juce::MidiBuffer m;
+        m.ensureSize (1024);
+        int allocations = 0;
+        for (int i = 0; i < 16; ++i)
+        {
+            m.clear();
+            m.addEvent (i % 2 == 0 ? juce::MidiMessage::noteOn (1, 60 + i, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, 59 + i), 3);
+            m.addEvent (juce::MidiMessage::allNotesOff (1), 400);
+            fmtest::AllocationScope scope;
+            p->processBlock (buffer, m);
+            allocations += scope.count();
+        }
+        CHECK (allocations == 0);
+        display.show (keys);
+    }
+
+    // the wheels follow MIDI pitch bend and CC 1 (shown from the same timer)
+    {
+        play ({ juce::MidiMessage::pitchWheel (1, 16383), juce::MidiMessage::controllerEvent (1, 1, 127) });
+        float bend = 0.0f, mod = 0.0f;
+        CHECK (p->takeMidiPitchBend (bend) && bend > 0.99f);
+        CHECK (p->takeMidiModWheel (mod) && mod > 0.99f);
+        play ({ juce::MidiMessage::pitchWheel (1, 8192), juce::MidiMessage::controllerEvent (1, 1, 0) });
+    }
+
+    // closing the editor clears the lit keys; notes that arrive while it is closed are not queued for the next one
+    play ({ juce::MidiMessage::noteOn (1, 48, (juce::uint8) 90) });
+    CHECK (keys.isNoteOn (1, 48));
+    editor.reset();
+    play ({ juce::MidiMessage::noteOn (1, 49, (juce::uint8) 90) });
+    editor.reset (p->createEditor());
+    ed = dynamic_cast<FmlumeAudioProcessorEditor*> (editor.get());
+    CHECK (ed != nullptr);
+    if (ed == nullptr) return;
+    display.show (ed->getKeyboardState());
+    CHECK (! ed->getKeyboardState().isNoteOn (1, 48) && ! ed->getKeyboardState().isNoteOn (1, 49));
+    play ({ juce::MidiMessage::noteOn (1, 50, (juce::uint8) 90) });
+    display.show (ed->getKeyboardState());
+    CHECK (ed->getKeyboardState().isNoteOn (1, 50));
+    editor.reset();
+}
+
+FM_TEST ("uikeys", "The display of MIDI notes and keys played on screen, from two threads at once: no stuck note, no key left lit")
+{
+    auto p = sustaining();
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p->createEditor());
+    auto* ed = dynamic_cast<FmlumeAudioProcessorEditor*> (editor.get());
+    CHECK (ed != nullptr);
+    if (ed == nullptr) return;
+    auto& keys = ed->getKeyboardState();
+    std::atomic<bool> stop { false };
+    std::thread audio ([&] {
+        juce::AudioBuffer<float> buffer (2, 128);
+        juce::MidiBuffer m;
+        m.ensureSize (256);
+        for (int i = 0;; ++i) // Note On in even blocks, its Note Off in the next; ends after a Note Off
+        {
+            m.clear();
+            m.addEvent (i % 2 == 0 ? juce::MidiMessage::noteOn (2, 80 + i % 8, (juce::uint8) 60) : juce::MidiMessage::noteOff (2, 80 + (i - 1) % 8), 5);
+            buffer.clear();
+            p->processBlock (buffer, m);
+            if (i % 2 == 1 && i >= 400 && stop.load()) break;
+        }
+    });
+    juce::Random random (7);
+    for (int i = 0; i < 4000; ++i)
+    {
+        const int note = 36 + random.nextInt (24);
+        keys.noteOn (1, note, 0.6f);
+        p->getKeyboardDisplay().show (keys);
+        keys.noteOff (1, note, 0.0f);
+    }
+    stop = true;
+    audio.join();
+    // the last block played Note Off for its note: after one more show(), no key is lit and nothing sounds
+    p->getKeyboardDisplay().show (keys);
+    bool lit = false;
+    for (int c = 1; c <= 16; ++c) for (int n = 0; n < 128; ++n) lit = lit || keys.isNoteOn (c, n);
+    CHECK (! lit);
+    juce::MidiBuffer off;
+    off.addEvent (juce::MidiMessage::allNotesOff (2), 0);
+    run (*p, 0.01, &off);
+    CHECK (run (*p, 16.0) < kSilent);
+    editor.reset();
+}
+
 // ================================================================================ audio thread
 FM_TEST ("realtime", "processBlock: long SysEx, a flood of events and odd block sizes neither allocate nor leave notes on")
 {
