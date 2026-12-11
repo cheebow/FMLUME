@@ -12,8 +12,8 @@ namespace
 constexpr uint32_t M = kFlagModTarget;
 
 const ParamDesc kOpDescs[kOpFieldCount] = {
-    { "ratio", 0.125f, 32.0f, 1.0f, Scale::Log, kGroupRatio, "x" },
-    { "fixedHz", 0.1f, 16000.0f, 440.0f, Scale::Log, kGroupRatio, "Hz" },
+    { "ratio", 0.125f, 32.0f, 1.0f, Scale::Log, M | kGroupRatio, "x" },
+    { "fixedHz", 0.1f, 16000.0f, 440.0f, Scale::Log, M | kGroupRatio, "Hz" },
     { "detune", -100.0f, 100.0f, 0.0f, Scale::Linear, M | kGroupMisc, "ct" },
     { "level", 0.0f, 1.0f, 1.0f, Scale::Linear, M | kGroupLevel, "" },
     { "velocityToLevel", 0.0f, 1.0f, 0.5f, Scale::Linear, kGroupMisc, "" },
@@ -24,16 +24,16 @@ const ParamDesc kOpDescs[kOpFieldCount] = {
     { "sustain", 0.0f, 1.0f, 0.6f, Scale::Linear, kGroupEnv, "" },
     { "release", 0.001f, 40.0f, 0.3f, Scale::Log, kGroupEnv, "s" },
     { "phaseOffset", 0.0f, 1.0f, 0.0f, Scale::Linear, kGroupMisc, "" },
-    { "feedback", 0.0f, 1.5f, 0.0f, Scale::Linear, kGroupIndex, "rad" },
-    { "carrierGain", 0.0f, 1.0f, 0.0f, Scale::Linear, kGroupLevel, "" },
+    { "feedback", 0.0f, 1.5f, 0.0f, Scale::Linear, M | kGroupIndex, "rad" },
+    { "carrierGain", 0.0f, 1.0f, 0.0f, Scale::Linear, M | kGroupLevel, "" },
 };
 const ParamDesc kEdgeDesc = { "index", 0.0f, 16.0f, 0.0f, Scale::Linear, M | kGroupIndex, "rad" };
 const ParamDesc kMiscDescs[] = {
     { "filter.cutoff", 20.0f, 20000.0f, 20000.0f, Scale::Log, M | kGroupFilter, "Hz" },
     { "filter.resonance", 0.0f, 0.95f, 0.0f, Scale::Linear, M | kGroupFilter, "" },
-    { "filter.drive", 0.0f, 1.0f, 0.0f, Scale::Linear, kGroupFilter, "" },
-    { "lfo1.rate", 0.02f, 20.0f, 2.0f, Scale::Log, kGroupMod, "Hz" },
-    { "lfo2.rate", 0.02f, 20.0f, 2.0f, Scale::Log, kGroupMod, "Hz" },
+    { "filter.drive", 0.0f, 1.0f, 0.0f, Scale::Linear, M | kGroupFilter, "" },
+    { "lfo1.rate", 0.02f, 20.0f, 2.0f, Scale::Log, M | kGroupMod, "Hz" },
+    { "lfo2.rate", 0.02f, 20.0f, 2.0f, Scale::Log, M | kGroupMod, "Hz" },
     { "modEnv.attack", 0.001f, 20.0f, 0.01f, Scale::Log, kGroupMod, "s" },
     { "modEnv.decay", 0.001f, 30.0f, 0.5f, Scale::Log, kGroupMod, "s" },
     { "modEnv.sustain", 0.0f, 1.0f, 0.6f, Scale::Linear, kGroupMod, "" },
@@ -47,6 +47,10 @@ const ParamDesc kMatrixDepthDesc = { "depth", -1.0f, 1.0f, 0.0f, Scale::Linear, 
 
 constexpr uint32_t F = kGroupFx;
 constexpr uint32_t W = kGroupFx | kFlagWet | kFlagModTarget;
+// Effect parameters the processor smooths itself (or reads continuously, as an LFO rate), so a route may move
+// them at control rate without zipper noise or clicks (0.2.0, D-081). Delay time, reverb decay / pre-delay /
+// damping, the EQ and the compressor's detector are not: they stay macro targets only.
+constexpr uint32_t FM = kGroupFx | kFlagModTarget;
 constexpr uint32_t D = kFlagDiscrete;
 const ParamDesc kNoParam = { nullptr, 0.0f, 1.0f, 0.0f, Scale::Linear, D, "" };
 
@@ -57,20 +61,20 @@ const ParamDesc kFxDescs[kNumFx][kFxParams] = {
       { "midQ", 0.3f, 8, 0.9f, Scale::Log, F, "" }, { "highGain", -18, 18, 0, Scale::Linear, F, "dB" },
       { "highFreq", 1500, 16000, 6000, Scale::Log, F, "Hz" }, kNoParam },
     // Drive
-    { { "gain", 0, 1, 0.3f, Scale::Linear, F, "" }, { "tone", 0, 1, 0.6f, Scale::Linear, F, "" },
+    { { "gain", 0, 1, 0.3f, Scale::Linear, FM, "" }, { "tone", 0, 1, 0.6f, Scale::Linear, FM, "" },
       { "wet", 0, 1, 1, Scale::Linear, W, "" }, { "trim", -24, 12, 0, Scale::Linear, F, "dB" },
       kNoParam, kNoParam, kNoParam, kNoParam },
     // Chorus
-    { { "rate", 0.05f, 8, 0.6f, Scale::Log, F, "Hz" }, { "depth", 0, 1, 0.4f, Scale::Linear, F, "" },
-      { "width", 0, 1, 0.8f, Scale::Linear, F, "" }, { "wet", 0, 1, 0.35f, Scale::Linear, W, "" },
+    { { "rate", 0.05f, 8, 0.6f, Scale::Log, FM, "Hz" }, { "depth", 0, 1, 0.4f, Scale::Linear, FM, "" },
+      { "width", 0, 1, 0.8f, Scale::Linear, FM, "" }, { "wet", 0, 1, 0.35f, Scale::Linear, W, "" },
       { "voices", 1, 4, 2, Scale::Linear, D, "" }, kNoParam, kNoParam, kNoParam },
     // Phaser
-    { { "rate", 0.02f, 10, 0.4f, Scale::Log, F, "Hz" }, { "depth", 0, 1, 0.6f, Scale::Linear, F, "" },
-      { "feedback", 0, 0.9f, 0.3f, Scale::Linear, F, "" }, { "wet", 0, 1, 0.5f, Scale::Linear, W, "" },
+    { { "rate", 0.02f, 10, 0.4f, Scale::Log, FM, "Hz" }, { "depth", 0, 1, 0.6f, Scale::Linear, FM, "" },
+      { "feedback", 0, 0.9f, 0.3f, Scale::Linear, FM, "" }, { "wet", 0, 1, 0.5f, Scale::Linear, W, "" },
       kNoParam, kNoParam, kNoParam, kNoParam },
     // Flanger
-    { { "rate", 0.02f, 10, 0.25f, Scale::Log, F, "Hz" }, { "depth", 0, 1, 0.6f, Scale::Linear, F, "" },
-      { "feedback", 0, 0.9f, 0.4f, Scale::Linear, F, "" }, { "wet", 0, 1, 0.5f, Scale::Linear, W, "" },
+    { { "rate", 0.02f, 10, 0.25f, Scale::Log, FM, "Hz" }, { "depth", 0, 1, 0.6f, Scale::Linear, FM, "" },
+      { "feedback", 0, 0.9f, 0.4f, Scale::Linear, FM, "" }, { "wet", 0, 1, 0.5f, Scale::Linear, W, "" },
       kNoParam, kNoParam, kNoParam, kNoParam },
     // Compressor
     { { "threshold", -60, 0, -18, Scale::Linear, F, "dB" }, { "ratio", 1, 20, 3, Scale::Log, F, ":1" },
@@ -81,10 +85,10 @@ const ParamDesc kFxDescs[kNumFx][kFxParams] = {
       { "wet", 0, 1, 1, Scale::Linear, W, "" }, kNoParam, kNoParam, kNoParam, kNoParam, kNoParam },
     // Delay
     { { "time", 1, 2000, 350, Scale::Log, F, "ms" }, { "sync", 0, 1, 0, Scale::Linear, D, "" },
-      { "division", 0, 20, 9, Scale::Linear, D, "" }, { "feedback", 0, 0.9f, 0.35f, Scale::Linear, F, "" },
-      { "stereo", 0, 1, 0.5f, Scale::Linear, F, "" }, { "wet", 0, 1, 0.25f, Scale::Linear, W, "" }, kNoParam, kNoParam },
+      { "division", 0, 20, 9, Scale::Linear, D, "" }, { "feedback", 0, 0.9f, 0.35f, Scale::Linear, FM, "" },
+      { "stereo", 0, 1, 0.5f, Scale::Linear, FM, "" }, { "wet", 0, 1, 0.25f, Scale::Linear, W, "" }, kNoParam, kNoParam },
     // Reverb
-    { { "size", 0, 1, 0.6f, Scale::Linear, F, "" }, { "decay", 0.2f, 20, 2.5f, Scale::Log, F, "s" },
+    { { "size", 0, 1, 0.6f, Scale::Linear, FM, "" }, { "decay", 0.2f, 20, 2.5f, Scale::Log, F, "s" },
       { "preDelay", 0, 200, 15, Scale::Linear, F, "ms" }, { "damping", 0, 1, 0.5f, Scale::Linear, F, "" },
       { "wet", 0, 1, 0.25f, Scale::Linear, W, "" }, kNoParam, kNoParam, kNoParam },
 };
@@ -317,12 +321,49 @@ float macroDelta (const MacroMapping& m, float v)
 }
 
 static const char* const kModSourceNames[] = { "none", "lfo1", "lfo2", "modEnv", "velocity", "keytrack", "modWheel", "aftertouch",
-                                               "macro1", "macro2", "macro3", "macro4", "macro5", "macro6", "macro7", "macro8" };
+                                               "macro1", "macro2", "macro3", "macro4", "macro5", "macro6", "macro7", "macro8",
+                                               "modEnv2" };
 static_assert (std::size (kModSourceNames) == (size_t) ModSource::Count, "every ModSource needs a name");
 const char* modSourceName (ModSource s) { return kModSourceNames[std::min<int> ((int) s, (int) ModSource::Count - 1)]; }
 int modSourceFromName (const std::string& s)
 {
     for (int i = 0; i < (int) ModSource::Count; ++i) if (s == kModSourceNames[i]) return i;
     return -1;
+}
+
+std::string routeTargetToId (int code)
+{
+    if (pc::isMacroDest (code)) return "macro." + std::to_string (code - pc::macroDestBase + 1);
+    return isModTarget (code) ? paramCodeToId (code) : std::string();
+}
+
+int routeTargetFromId (const std::string& id)
+{
+    for (int i = 0; i < kNumMacros; ++i)
+        if (id == "macro." + std::to_string (i + 1)) return pc::macroDest (i);
+    return paramIdToCode (id);
+}
+
+std::string routeTargetName (int code)
+{
+    if (pc::isMacroDest (code)) return "Macro " + std::to_string (code - pc::macroDestBase + 1);
+    return code >= 0 ? paramDisplayName (code) : std::string ("(none)");
+}
+
+bool isRouteLoop (ModSource source, int target)
+{
+    if (pc::isMacroDest (target)) return modSourceIsMacro (source);
+    if (target == pc::lfo1Rate) return source == ModSource::LFO1;
+    if (target == pc::lfo2Rate) return source == ModSource::LFO2;
+    return false;
+}
+
+bool modSourceIsBipolar (ModSource s) { return s == ModSource::LFO1 || s == ModSource::LFO2 || s == ModSource::Keytrack; }
+
+float applyRoutePolarity (ModSource s, RoutePolarity p, float x)
+{
+    if (p == RoutePolarity::Unipolar && modSourceIsBipolar (s)) return 0.5f * (x + 1.0f);
+    if (p == RoutePolarity::Bipolar && ! modSourceIsBipolar (s)) return 2.0f * x - 1.0f;
+    return x;
 }
 } // namespace fmlume

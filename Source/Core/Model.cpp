@@ -67,6 +67,7 @@ EnginePatch makeInitEngine()
     op1.carrierGain = 1.0f;
     op1.env = { 0.01f, 0.5f, 0.6f, 0.3f };
     e.modEnv = { 0.01f, 0.5f, 0.6f, 0.3f };
+    e.modEnv2 = { 0.01f, 0.5f, 0.6f, 0.3f };
     return e;
 }
 

@@ -60,6 +60,14 @@ public:
     uint32_t getAppliedGeneration() const { return consumedGen.load (std::memory_order_acquire); }
     int getActiveQuality() const { return activeQuality.load(); }
 
+    // ---- modulation display (any thread; written once per block by process()) -----------------
+    // Normalised offset of a parameter from its stored value right now (macros, quick controls and the
+    // Mod Matrix together); 0 when nothing moves it. The effective value of a macro (0..1) after the routes
+    // that modulate it, and the current value of each modulation source (D-081).
+    float getLiveDelta (int code) const { return code >= 0 && code < pc::total ? liveDelta[code].load (std::memory_order_relaxed) : 0.0f; }
+    float getLiveMacro (int macro) const { return macro >= 0 && macro < kNumMacros ? liveMacro[macro].load (std::memory_order_relaxed) : 0.5f; }
+    float getLiveSource (ModSource s) const { return (int) s > 0 && (int) s < (int) ModSource::Count ? liveSource[(int) s].load (std::memory_order_relaxed) : 0.0f; }
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl;
@@ -69,5 +77,8 @@ private:
     std::atomic<uint32_t> consumedGen { 0 };
     std::atomic<int> activeQuality { 1 };
     std::atomic<bool> restartIfIdle { false };
+    std::atomic<float> liveDelta[pc::total] {};
+    std::atomic<float> liveMacro[kNumMacros] {};
+    std::atomic<float> liveSource[(int) ModSource::Count] {};
 };
 } // namespace fmlume

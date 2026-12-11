@@ -118,6 +118,8 @@ std::string validateEngine (const EnginePatch& e, const char* path)
     }
     if (! inRange (e.modEnv.a, 0.001f, 20.0f) || ! inRange (e.modEnv.d, 0.001f, 30.0f)
         || ! inRange (e.modEnv.s, 0.0f, 1.0f) || ! inRange (e.modEnv.r, 0.001f, 40.0f)) return s + ".modEnv: out of range";
+    if (! inRange (e.modEnv2.a, 0.001f, 20.0f) || ! inRange (e.modEnv2.d, 0.001f, 30.0f)
+        || ! inRange (e.modEnv2.s, 0.0f, 1.0f) || ! inRange (e.modEnv2.r, 0.001f, 40.0f)) return s + ".modEnv2: out of range";
     if (! inRange (e.pitchBendRange, 1.0f, 24.0f)) return s + ".pitchBendRange: out of range";
     return {};
 }
@@ -142,14 +144,15 @@ std::string validateSound (const SoundPatch& s, const char* name)
     if (auto e = validateEngine (s.engine, name); ! e.empty()) return e;
     for (int i = 0; i < kNumMacros; ++i)
         if (auto e = validateMacro (s.macros[(size_t) i], std::string (name) + ".macros[" + std::to_string (i) + "]"); ! e.empty()) return e;
-    for (int i = 0; i < kNumModSlots; ++i)
+    for (int i = 0; i < kNumModRoutes; ++i)
     {
         const auto& m = s.matrix[(size_t) i];
         const std::string w = std::string (name) + ".matrix[" + std::to_string (i) + "]";
         if ((int) m.source >= (int) ModSource::Count) return w + ": bad source";
         if (! inRange (m.depth, -1.0f, 1.0f)) return w + ": depth out of range";
         if ((int) m.curve >= (int) Curve::Count) return w + ": bad curve";
-        if (m.target >= 0 && ! isModTarget (m.target)) return w + ": target is not a modulation target";
+        if ((int) m.polarity >= (int) RoutePolarity::Count) return w + ": bad polarity";
+        if (m.target >= 0 && ! isRouteTarget (m.target)) return w + ": target is not a modulation target";
     }
     return {};
 }
@@ -231,16 +234,18 @@ int sanitizeTargets (PatchData& d, std::vector<std::string>* warnings)
 {
     int count = 0;
     SoundPatch& s = d.sound;
-    for (int i = 0; i < kNumModSlots; ++i)
+    for (int i = 0; i < kNumModRoutes; ++i)
     {
         auto& m = s.matrix[(size_t) i];
         if (! m.enabled) continue;
-        const bool bad = m.source == ModSource::None || m.target < 0 || ! isModTarget (m.target) || ! paramExists (d, m.target);
-        if (bad)
+        const bool bad = m.source == ModSource::None || m.target < 0 || ! isRouteTarget (m.target)
+                      || (! pc::isMacroDest (m.target) && ! paramExists (d, m.target));
+        if (bad || isRouteLoop (m.source, m.target))
         {
             m.enabled = false;
             ++count;
-            if (warnings) warnings->push_back (std::string ("matrix[") + std::to_string (i) + "]: target/source undefined, slot disabled");
+            if (warnings) warnings->push_back (std::string ("matrix[") + std::to_string (i) + "]: "
+                                               + (bad ? "target/source undefined, slot disabled" : "a loop (a macro modulating a macro, an LFO its own rate), slot disabled"));
         }
     }
     for (int i = 0; i < kNumMacros; ++i)

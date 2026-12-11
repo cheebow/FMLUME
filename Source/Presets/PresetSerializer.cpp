@@ -20,6 +20,7 @@ const char* const kFilterTypes[] = { "off", "LP12", "LP24", "HP12", "BP12" };
 const char* const kLfoShapes[] = { "sine", "triangle", "saw", "square", "randomSmooth" };
 const char* const kCurves[] = { "linear", "exp", "sCurve" };
 const char* const kPolarities[] = { "bipolar", "unipolar" };
+const char* const kRoutePolarities[] = { "auto", "unipolar", "bipolar" };
 const char* const kArpModes[] = { "up", "down", "upDown", "random", "asPlayed" };
 const char* const kArpOctaveModes[] = { "range", "up", "down", "upDown" };
 const char* const kChordTypes[] = { "off", "major", "minor", "sus2", "sus4", "dim", "aug", "7", "m7", "maj7" };
@@ -34,6 +35,7 @@ FMLUME_NAMES_MATCH (kFilterTypes, FilterType);
 FMLUME_NAMES_MATCH (kLfoShapes, LfoShape);
 FMLUME_NAMES_MATCH (kCurves, Curve);
 FMLUME_NAMES_MATCH (kPolarities, Polarity);
+FMLUME_NAMES_MATCH (kRoutePolarities, RoutePolarity);
 FMLUME_NAMES_MATCH (kArpModes, ArpMode);
 FMLUME_NAMES_MATCH (kArpOctaveModes, ArpOctaveMode);
 FMLUME_NAMES_MATCH (kChordTypes, ChordType);
@@ -111,6 +113,11 @@ Json engineJson (const EnginePatch& e)
     }
     j.set ("lfo", std::move (lfos));
     j.set ("modEnv", adsrJson (e.modEnv));
+    // Mod Envelope 2 (0.2.0, D-081): written only when it differs from the default, so a sound that does not
+    // use it is stored exactly as before. Earlier versions ignore the key.
+    const ADSR def2 {};
+    if (e.modEnv2.a != def2.a || e.modEnv2.d != def2.d || e.modEnv2.s != def2.s || e.modEnv2.r != def2.r)
+        j.set ("modEnv2", adsrJson (e.modEnv2));
     j.set ("pitchBendRange", e.pitchBendRange);
     return j;
 }
@@ -148,20 +155,30 @@ Json macrosJson (const std::array<Macro, kNumMacros>& macros, const std::array<s
     return arr;
 }
 
-Json matrixJson (const std::array<ModSlot, kNumModSlots>& matrix)
+// Routes [first, first + count): "matrix" holds routes 1-8, "matrixExtra" routes 9-16 (D-081).
+Json matrixJson (const std::array<ModSlot, kNumModRoutes>& matrix, int first, int count)
 {
     Json arr = Json::array();
-    for (auto& m : matrix)
+    for (int i = first; i < first + count; ++i)
     {
+        const auto& m = matrix[(size_t) i];
         Json o = Json::object();
         o.set ("source", modSourceName (m.source));
-        o.set ("target", m.target >= 0 ? paramCodeToId (m.target) : std::string());
+        o.set ("target", m.target >= 0 ? routeTargetToId (m.target) : std::string());
         o.set ("depth", m.depth);
         o.set ("curve", kCurves[(int) m.curve]);
         o.set ("enabled", m.enabled);
+        // Auto (the behaviour before 0.2.0) is not written: existing sounds are stored exactly as before.
+        if (m.polarity != RoutePolarity::Auto) o.set ("polarity", kRoutePolarities[(int) m.polarity]);
         arr.push (std::move (o));
     }
     return arr;
+}
+
+bool routeIsEmpty (const ModSlot& m)
+{
+    return m.source == ModSource::None && m.target < 0 && m.depth == 0.0f && ! m.enabled && m.curve == Curve::Linear
+        && m.polarity == RoutePolarity::Auto;
 }
 
 // ------------------------------------------------------------------------------- reading
@@ -330,6 +347,7 @@ void readEngine (Reader& r, const Json& j, const std::string& path, EnginePatch&
             r.boolean (o, "retrig", p, l.retrig);
         }
     readAdsr (r, j, "modEnv", path, e.modEnv);
+    if (j.find ("modEnv2") != nullptr) readAdsr (r, j, "modEnv2", path, e.modEnv2); // optional (0.2.0)
     r.num (j, "pitchBendRange", path, e.pitchBendRange);
 }
 
@@ -375,14 +393,17 @@ void readMacros (Reader& r, const Json& arr, const std::string& path, std::array
     }
 }
 
-void readMatrix (Reader& r, const Json& arr, const std::string& path, std::array<ModSlot, kNumModSlots>& matrix)
+// Reads routes into matrix[first ..]: "matrix" must hold exactly 8 (routes 1-8, as every version wrote it);
+// "matrixExtra" (routes 9-16, optional) at most 8.
+void readMatrix (Reader& r, const Json& arr, const std::string& path, std::array<ModSlot, kNumModRoutes>& matrix, int first = 0)
 {
-    if (! arr.isArray() || (int) arr.items.size() != kNumModSlots) { r.fail (path, "expected exactly 8 slots"); return; }
-    for (int i = 0; i < kNumModSlots && r.ok(); ++i)
+    if (first == 0 && (! arr.isArray() || (int) arr.items.size() != kNumModSlots)) { r.fail (path, "expected exactly 8 slots"); return; }
+    if (first > 0 && (! arr.isArray() || (int) arr.items.size() > kNumModRoutes - first)) { r.fail (path, "expected at most 8 routes"); return; }
+    for (int i = 0; i < (int) arr.items.size() && r.ok(); ++i)
     {
         const std::string p = path + "[" + std::to_string (i) + "]";
         const Json& o = arr.items[(size_t) i];
-        auto& m = matrix[(size_t) i];
+        auto& m = matrix[(size_t) (first + i)];
         m = ModSlot {};
         std::string src, tgt;
         if (r.str (o, "source", p, src))
@@ -394,12 +415,19 @@ void readMatrix (Reader& r, const Json& arr, const std::string& path, std::array
         if (r.str (o, "target", p, tgt))
         {
             // Unknown targets are not fatal: the slot is disabled with a warning (SPEC §7).
-            m.target = (int16_t) (tgt.empty() ? -1 : paramIdToCode (tgt));
+            m.target = (int16_t) (tgt.empty() ? -1 : routeTargetFromId (tgt));
         }
         r.num (o, "depth", p, m.depth);
         r.enumeration (o, "curve", p, kCurves, m.curve);
         r.boolean (o, "enabled", p, m.enabled);
-        if (m.target >= 0 && ! isModTarget (m.target)) m.target = -1;
+        // optional (0.2.0): absent = Auto; a name this version does not know also leaves Auto, with a warning
+        if (const Json* pol = o.find ("polarity"); pol != nullptr && pol->isString())
+        {
+            const int k = enumIndex (kRoutePolarities, pol->string);
+            if (k < 0) r.unknownValue (p + ".polarity", pol->string);
+            else m.polarity = (RoutePolarity) k;
+        }
+        if (m.target >= 0 && ! isRouteTarget (m.target)) m.target = -1;
     }
 }
 
@@ -455,7 +483,12 @@ Json presetToJsonValue (const Preset& p)
     j.set ("favorite", p.meta.favorite);
     j.set ("engine", engineJson (d.sound.engine));
     j.set ("macros", macrosJson (d.sound.macros, p.meta.macroNames));
-    j.set ("matrix", matrixJson (d.sound.matrix));
+    j.set ("matrix", matrixJson (d.sound.matrix, 0, kNumModSlots));
+    // Routes 9-16 (0.2.0, D-081): only when one of them is used. Earlier versions ignore this key, so they open
+    // the sound with routes 1-8 (a file must keep exactly 8 items in "matrix" for them).
+    bool extra = false;
+    for (int i = kNumModSlots; i < kNumModRoutes; ++i) extra = extra || ! routeIsEmpty (d.sound.matrix[(size_t) i]);
+    if (extra) j.set ("matrixExtra", matrixJson (d.sound.matrix, kNumModSlots, kNumModRoutes - kNumModSlots));
 
     Json perf = Json::object();
     perf.set ("polyphony", d.host.polyphony);
@@ -631,6 +664,8 @@ bool presetFromJsonValue (const Json& rootIn, Preset& out, std::string* error, s
     if (const Json* e = r.object (root, "engine", top)) readEngine (r, *e, "engine", d.sound.engine);
     if (const Json* m = r.array (root, "macros", top, kNumMacros)) readMacros (r, *m, "macros", d.sound.macros, p.meta.macroNames);
     if (const Json* m = r.array (root, "matrix", top, kNumModSlots)) readMatrix (r, *m, "matrix", d.sound.matrix);
+    if (root.find ("matrixExtra") != nullptr)
+        if (const Json* m = r.array (root, "matrixExtra", top, -1, kNumModRoutes - kNumModSlots)) readMatrix (r, *m, "matrixExtra", d.sound.matrix, kNumModSlots);
     for (int i = 0; i < kNumMacros; ++i) d.host.macro[(size_t) i] = d.sound.macros[(size_t) i].defaultValue;
 
     if (const Json* perf = r.object (root, "performance", top))

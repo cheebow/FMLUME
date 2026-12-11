@@ -113,8 +113,14 @@ struct SynthEngine::Impl
     float lastVel = 0.0f, lastKey = 0.0f;
     Lfo lfo[2];
     float lfoVal[2] {};
-    EnvState modEnv;
-    float modEnvVal = 0.0f;
+    EnvState modEnv, modEnv2;
+    float modEnvVal = 0.0f, modEnv2Val = 0.0f;
+    // Mod Matrix (D-081): each route's depth glides (normalised, 0.5 = none) so switching a route on or off,
+    // or moving its depth, never jumps. Snapped with everything else when a sound is loaded, so a sound that is
+    // not being edited computes exactly what it did before 0.2.0.
+    float routeDepth[kNumModRoutes] {};
+    float macroEff[kNumMacros] {};
+    float lastDelta[pc::total] {};
     float outGain[2] {}, outGainT[2] { 1.0f, 1.0f }; // preset level and pan, left / right
     float masterGain = 0.0f, masterGainT = 0.5f;
     float fxEff[kNumFx][kFxParams] {};
@@ -200,8 +206,10 @@ struct SynthEngine::Impl
             lfo[i].reset (0x1234u + (uint64_t) i * 7919u, ls.phase);
             lfoVal[i] = 0.0f;
         }
-        modEnv = EnvState {};
-        modEnvVal = 0.0f;
+        modEnv = modEnv2 = EnvState {};
+        modEnvVal = modEnv2Val = 0.0f;
+        for (auto& r : routeDepth) r = 0.5f;
+        std::memset (lastDelta, 0, sizeof (lastDelta));
         filter.reset();
         for (int ch = 0; ch < 2; ++ch) { dec2[ch].reset(); dec1[ch].reset(); dcBlock[ch].reset(); }
         gate.reset();
@@ -285,13 +293,14 @@ struct SynthEngine::Impl
             case ModSource::LFO1: return lfoVal[0];
             case ModSource::LFO2: return lfoVal[1];
             case ModSource::ModEnv: return modEnvVal;
+            case ModSource::ModEnv2: return modEnv2Val;
             case ModSource::Velocity: return lastVel;
             case ModSource::Keytrack: return lastKey;
             case ModSource::ModWheel: return wheelSm;
             case ModSource::Aftertouch: return atSm;
             default: break;
         }
-        if (modSourceIsMacro (src)) return macroSm[(int) src - (int) ModSource::Macro1];
+        if (modSourceIsMacro (src)) return macroEff[(int) src - (int) ModSource::Macro1]; // after the routes into macros
         return 0.0f;
     }
 
@@ -310,28 +319,84 @@ struct SynthEngine::Impl
         }
     }
 
+    // Is route j sounding (as opposed to fading out)? The compiled patch has already switched off loops and
+    // routes without a source or target (sanitizeTargets).
+    static bool routeLive (const ModSlot& m, const PatchRt& rt)
+    {
+        if (! m.enabled || m.source == ModSource::None || m.target < 0) return false;
+        if (pc::isMacroDest (m.target)) return true;
+        return ! (pc::isEngine (m.target) && ! rt.exists[m.target]);
+    }
+    // Where route j's target can still be reached (a route fading out keeps its last target).
+    static bool routeReachable (const ModSlot& m, const PatchRt& rt)
+    {
+        if (m.target < 0) return false;
+        if (pc::isMacroDest (m.target)) return true;
+        if (m.target >= pc::total) return false;
+        return ! (pc::isEngine (m.target) && ! rt.exists[m.target]);
+    }
+
+    // Glides each route's depth towards its stored value (or to none when the route is off). Normalised: 0.5 = 0.
+    void advanceRoutes (const PatchSlot& sl, float coef, bool snap)
+    {
+        const SoundPatch& es = sl.cp.data.sound;
+        for (int j = 0; j < kNumModRoutes; ++j)
+        {
+            const auto& m = es.matrix[(size_t) j];
+            // routes 1-8: the stored depth as the engine keeps it (baseNorm), so nothing changes for them
+            const float stored = j < kNumModSlots ? sl.rt.baseNorm[pc::matrixDepthBase + j] : clampf (0.5f * (m.depth + 1.0f), 0.0f, 1.0f);
+            const float target = routeLive (m, sl.rt) ? stored : 0.5f;
+            float& v = routeDepth[j];
+            if (snap) { v = target; continue; }
+            v += coef * (target - v);
+            if (std::fabs (target - v) < 1.0e-6f) v = target;
+        }
+    }
+
     // Fills delta[] (normalised offsets of every parameter) from the macros, quick controls and mod matrix.
     void evalModulation (PatchSlot& sl, float* delta)
     {
         const SoundPatch& es = sl.cp.data.sound;
         const PatchRt& rt = sl.rt;
+        // 1. Routes into macros (D-081): the macro's effective value is its host value plus these routes. A macro
+        //    source never feeds a macro (refused as a loop), and the depth of such a route is its own (macro
+        //    assignments to its depth are not applied: they would depend on the value being computed).
+        float macroAdd[kNumMacros] {};
+        bool macroRouted[kNumMacros] {};
+        for (int j = 0; j < kNumModRoutes; ++j)
+        {
+            const auto& m = es.matrix[(size_t) j];
+            if (! pc::isMacroDest (m.target) || modSourceIsMacro (m.source) || m.source == ModSource::None) continue;
+            if (routeDepth[j] == 0.5f) continue; // off (and faded out) or no depth
+            const int k = m.target - pc::macroDestBase;
+            const float depth = clampf (routeDepth[j], 0.0f, 1.0f) * 2.0f - 1.0f;
+            macroAdd[k] += depth * applyCurve (m.curve, applyRoutePolarity (m.source, m.polarity, sourceValue (m.source)));
+            macroRouted[k] = true;
+        }
+        for (int i = 0; i < kNumMacros; ++i) macroEff[i] = macroRouted[i] ? clampf (macroSm[i] + macroAdd[i], 0.0f, 1.0f) : macroSm[i];
+
+        // 2. Macro assignments and quick controls, from the effective macro values.
         std::memset (delta, 0, sizeof (float) * (size_t) pc::total);
         for (int i = 0; i < kNumMacros; ++i)
         {
-            addMacro (es.macros[(size_t) i], macroSm[i], rt.baseNorm, rt.exists, 0, pc::engineCount, delta);
-            addMacro (es.macros[(size_t) i], macroSm[i], sl.fxBaseNorm, nullptr, pc::fxBase, pc::total, delta);
+            addMacro (es.macros[(size_t) i], macroEff[i], rt.baseNorm, rt.exists, 0, pc::engineCount, delta);
+            addMacro (es.macros[(size_t) i], macroEff[i], sl.fxBaseNorm, nullptr, pc::fxBase, pc::total, delta);
         }
         for (int i = 0; i < kNumQuick; ++i)
             addMacro (sl.cp.data.fx.quick[(size_t) i], quickSm[i], sl.fxBaseNorm, nullptr, pc::fxBase, pc::total, delta);
-        for (int j = 0; j < kNumModSlots; ++j)
+
+        // 3. Routes into parameters. Routes 1-8 also follow the macro assignments to their depth (matrix.N.depth).
+        for (int j = 0; j < kNumModRoutes; ++j)
         {
             const auto& m = es.matrix[(size_t) j];
-            if (! m.enabled || m.target < 0) continue;
+            if (pc::isMacroDest (m.target)) continue;
+            const bool live = routeLive (m, rt);
+            if (! live && (routeDepth[j] == 0.5f || ! routeReachable (m, rt) || m.source == ModSource::None)) continue;
             const int c = m.target;
-            if (pc::isEngine (c) && ! rt.exists[c]) continue;
-            const int dc = pc::matrixDepthBase + j;
-            const float depth = clampf (rt.baseNorm[dc] + delta[dc], 0.0f, 1.0f) * 2.0f - 1.0f;
-            delta[c] += depth * applyCurve (m.curve, sourceValue (m.source));
+            float depthNorm = routeDepth[j];
+            if (j < kNumModSlots) depthNorm += delta[pc::matrixDepthBase + j];
+            const float depth = clampf (depthNorm, 0.0f, 1.0f) * 2.0f - 1.0f;
+            delta[c] += depth * applyCurve (m.curve, applyRoutePolarity (m.source, m.polarity, sourceValue (m.source)));
         }
     }
 
@@ -349,6 +414,20 @@ struct SynthEngine::Impl
         EnvCoefs c;
         c.set (rt.eff[pc::modEnvA], rt.eff[pc::modEnvD], rt.eff[pc::modEnvS], rt.eff[pc::modEnvR], sr / kControlInterval);
         modEnvVal = modEnv.tick (c);
+        if (usesModEnv2 (es) || modEnv2.stage != EnvState::Idle)
+        {
+            const ADSR& a2 = es.engine.modEnv2;
+            EnvCoefs c2;
+            c2.set (a2.a, a2.d, a2.s, a2.r, sr / kControlInterval);
+            modEnv2Val = modEnv2.tick (c2);
+        }
+        else modEnv2Val = 0.0f;
+    }
+
+    static bool usesModEnv2 (const SoundPatch& s)
+    {
+        for (const auto& m : s.matrix) if (m.enabled && m.source == ModSource::ModEnv2) return true;
+        return false;
     }
 
     void controlTick()
@@ -375,12 +454,14 @@ struct SynthEngine::Impl
         bool gateOn = false;
         for (int i = 0; i < kMaxPolyphony; ++i)
             gateOn = gateOn || (voices[(size_t) i].active && ! voices[(size_t) i].releasing && voices[(size_t) i].fadeInc == 0.0f);
-        if (! gateOn) modEnv.gateOff();
+        if (! gateOn) { modEnv.gateOff(); modEnv2.gateOff(); }
 
         float delta[pc::total];
         if (snap) std::memcpy (rt.eff, rt.basePhys, sizeof (rt.eff));
         advanceModSources (sl, dt);
+        advanceRoutes (sl, cH, snap);
         evalModulation (sl, delta);
+        std::memcpy (lastDelta, delta, sizeof (lastDelta));
 
         for (int c = 0; c < pc::engineCount; ++c)
         {
@@ -452,6 +533,7 @@ struct SynthEngine::Impl
     void triggerMod()
     {
         modEnv.gateOn();
+        modEnv2.gateOn();
         const auto& e = slots[(size_t) cur].cp.data.sound.engine;
         for (int i = 0; i < 2; ++i)
             if (e.lfo[(size_t) i].retrig) lfo[i].retrigger (e.lfo[(size_t) i].phase);
@@ -1154,5 +1236,8 @@ void SynthEngine::process (float* left, float* right, int n, const MidiEvent* ev
     meterSubs.store (subs, std::memory_order_relaxed);
     meterPeak[0].store (peakL, std::memory_order_relaxed);
     meterPeak[1].store (peakR, std::memory_order_relaxed);
+    for (int c = 0; c < pc::total; ++c) liveDelta[c].store (d.lastDelta[c], std::memory_order_relaxed);
+    for (int i = 0; i < kNumMacros; ++i) liveMacro[i].store (d.macroEff[i], std::memory_order_relaxed);
+    for (int s = 1; s < (int) ModSource::Count; ++s) liveSource[s].store (d.sourceValue ((ModSource) s), std::memory_order_relaxed);
 }
 } // namespace fmlume

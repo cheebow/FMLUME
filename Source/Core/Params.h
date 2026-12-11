@@ -67,6 +67,12 @@ constexpr bool isEngine (int code) { return code >= 0 && code < engineCount; }
 constexpr bool isFx (int code) { return code >= fxBase && code < fxEnd; }
 constexpr bool isEdge (int code) { return code >= edgeBase && code < filterCutoff; }
 constexpr bool isOp (int code) { return code >= 0 && code < edgeBase; }
+
+// Mod Matrix destinations that are not parameters: the eight macros (0.2.0, D-081). These codes are
+// never stored in a parameter array; files store them as "macro.1" .. "macro.8".
+constexpr int macroDestBase = 1000;
+constexpr int macroDest (int macroIndex) { return macroDestBase + macroIndex; }
+constexpr bool isMacroDest (int code) { return code >= macroDestBase && code < macroDestBase + kNumMacros; }
 } // namespace pc
 
 const ParamDesc& paramDesc (int code);
@@ -97,6 +103,16 @@ bool setParam (PatchData& d, int code, float value); // clamps; false if absent
 
 bool isMacroTarget (int code);
 bool isModTarget (int code);
+// A Mod Matrix route may go to a modulation-target parameter or to a macro (D-081).
+inline bool isRouteTarget (int code) { return isModTarget (code) || pc::isMacroDest (code); }
+std::string routeTargetToId (int code);        // parameter id, or "macro.N"
+int routeTargetFromId (const std::string& id); // -1 if unknown
+std::string routeTargetName (int code);        // "Op 1 Level", "Macro 3"
+// Is source -> target a loop the matrix refuses (D-081)? A macro modulating a macro, an LFO its own rate.
+bool isRouteLoop (ModSource source, int target);
+// Reads a source value the way a route asks for (RoutePolarity). Auto passes it through unchanged.
+bool modSourceIsBipolar (ModSource s); // LFO 1 / 2 and Key Track: -1..1; the others 0..1
+float applyRoutePolarity (ModSource s, RoutePolarity p, float x);
 
 std::string paramCodeToId (int code);        // "op1.level", "edge.1.2.index", "fx.reverb.wet"
 int paramIdToCode (const std::string& id);   // -1 if unknown

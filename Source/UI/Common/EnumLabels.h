@@ -18,8 +18,9 @@ FMLUME_LABELS (filterType, FilterType, "Off", "Low-pass 12 dB", "Low-pass 24 dB"
 FMLUME_LABELS (lfoShape, LfoShape, "Sine", "Triangle", "Saw", "Square", "Random");
 FMLUME_LABELS (curve, Curve, "Linear", "Exp", "S-Curve");
 FMLUME_LABELS (polarity, Polarity, "Bipolar", "Unipolar");
-FMLUME_LABELS (modSource, ModSource, "(none)", "LFO 1", "LFO 2", "Mod Env", "Velocity", "Key Track", "Mod Wheel", "Aftertouch",
-               "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Macro 5", "Macro 6", "Macro 7", "Macro 8");
+FMLUME_LABELS (modSource, ModSource, "(none)", "LFO 1", "LFO 2", "Mod Env 1", "Velocity", "Key Track", "Mod Wheel", "Aftertouch",
+               "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Macro 5", "Macro 6", "Macro 7", "Macro 8", "Mod Env 2");
+FMLUME_LABELS (routePolarity, RoutePolarity, "Auto", "Unipolar", "Bipolar");
 FMLUME_LABELS (arpMode, ArpMode, "Up", "Down", "Up-Down", "Random", "As played");
 FMLUME_LABELS (arpOctaveMode, ArpOctaveMode, "Across range", "Step up", "Step down", "Step up-down");
 FMLUME_LABELS (chordType, ChordType, "Off", "Major", "Minor", "Sus2", "Sus4", "Dim", "Aug", "7", "m7", "maj7");

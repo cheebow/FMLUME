@@ -14,7 +14,12 @@ constexpr int kNumOps = 6;
 constexpr int kMaxEdges = 30;
 constexpr int kNumMacros = 8;
 constexpr int kMaxMacroMappings = 8;
+// Mod Matrix routes (docs/DECISIONS.md D-081). Routes 1-8 are the original slots: they are stored in the
+// preset's "matrix" array (exactly 8 items, so every earlier FMLUME reads them) and each has a parameter code
+// for its depth (matrix.N.depth, a macro target). Routes 9-16 are stored in the optional "matrixExtra" array,
+// which earlier versions ignore; their depth is plain data (no parameter code).
 constexpr int kNumModSlots = 8;
+constexpr int kNumModRoutes = 16;
 constexpr int kNumFx = 9;
 constexpr int kFxParams = 8;
 constexpr int kNumQuick = 4;
@@ -31,7 +36,12 @@ enum class LfoShape : uint8_t { Sine, Triangle, Saw, Square, RandomSmooth, Count
 enum class Curve : uint8_t { Linear, Exp, SCurve, Count };
 enum class Polarity : uint8_t { Bipolar, Unipolar, Count };
 enum class ModSource : uint8_t { None, LFO1, LFO2, ModEnv, Velocity, Keytrack, ModWheel, Aftertouch,
-                                 Macro1, Macro2, Macro3, Macro4, Macro5, Macro6, Macro7, Macro8, Count };
+                                 Macro1, Macro2, Macro3, Macro4, Macro5, Macro6, Macro7, Macro8,
+                                 ModEnv2, // added in 0.2.0 (D-081): new values go at the end, files store names
+                                 Count };
+// How a route reads its source (D-081). Auto: the source's own range, exactly as before 0.2.0 (LFOs and
+// Key Track -1..1, the others 0..1). Unipolar: 0..1. Bipolar: -1..1.
+enum class RoutePolarity : uint8_t { Auto, Unipolar, Bipolar, Count };
 enum class FxType : uint8_t { EQ, Drive, Chorus, Phaser, Flanger, Compressor, Bitcrusher, Delay, Reverb, Count };
 enum class ArpMode : uint8_t { Up, Down, UpDown, Random, AsPlayed, Count };
 // How the arpeggiator walks through its octaves. Range: the note order runs across the whole
@@ -109,6 +119,7 @@ struct EnginePatch
     FilterState filter;
     std::array<LFOState, 2> lfo {};
     ADSR modEnv;
+    ADSR modEnv2; // Mod Envelope 2 (0.2.0, D-081): global like Mod Envelope 1, a source only
     float pitchBendRange = 2.0f;
 };
 
@@ -135,6 +146,7 @@ struct ModSlot
     float depth = 0.0f; // -1..1
     Curve curve = Curve::Linear;
     bool enabled = false;
+    RoutePolarity polarity = RoutePolarity::Auto;
 };
 
 // The sound itself: engine + macro assignments + mod matrix (SPEC §12.1).
@@ -142,7 +154,7 @@ struct SoundPatch
 {
     EnginePatch engine;
     std::array<Macro, kNumMacros> macros {};
-    std::array<ModSlot, kNumModSlots> matrix {};
+    std::array<ModSlot, kNumModRoutes> matrix {}; // routes 1-16 (see kNumModSlots)
 };
 
 struct ArpState
