@@ -82,7 +82,7 @@ E.Piano の Factory プリセット **Classic Tines** を鳴らして、ノブ 2
 - 上下（または左右）にドラッグで変更、**Shift を押しながら**で微調整
 - **Option を押しながらクリック**で初期値に戻す
 - **ダブルクリック**、またはノブの下の値をクリックすると、数値を直接入力できる
-- **右クリック**で「Reset to default」（初期値に戻す）と「Type a value...」（数値入力）のメニュー
+- **右クリック**で「Reset to default」（初期値に戻す）と「Type a value...」（数値入力）のメニュー。Advanced 表示の、変調できるノブでは、同じメニューにモジュレーションの項目も出ます（16 章）
 
 OUT スライダーだけは、ダブルクリックで 0 dB に戻ります（数値の入力は値の表示をクリックします）。
 
@@ -179,7 +179,13 @@ FM の音は、6 つのオペレーター（OP 1〜6）のつなぎ方で決ま�
 
 ### Filter & Mod
 
-![Filter & Mod タブ](../site/assets/guide/filter_mod.jpg)
+上の **Sources / Matrix / Macros** のボタンで、3 つのページを切り替えます（スクロールはありません）。
+
+- **Sources**: フィルター、LFO 1 / LFO 2、Mod Envelope 1 / 2。
+- **Matrix**: Mod Matrix の 16 本のルート（16 章）。
+- **Macros**: Macro Editor（マクロの中身）。
+
+![Filter & Mod タブの Sources ページ。下に変調のソースのチップが並ぶ](../site/assets/guide/filter_mod.jpg)
 
 **Filter**: 種類（Off / Low-pass 12 dB / Low-pass 24 dB / High-pass 12 dB / Band-pass 12 dB）と、**Cutoff**、**Resonance**、**Drive**。Off のときノブは薄く表示されます。フィルターは全部の音に 1 つだけ掛かります（音ごとではありません）。
 
@@ -193,16 +199,11 @@ FM の音は、6 つのオペレーター（OP 1〜6）のつなぎ方で決ま�
 | Retrigger | 弾くたびに Start phase の位置から始める |
 | Start phase | 揺れの開始位置 |
 
-**Mod Envelope**: 弾くたびに動く、もう 1 つのエンベロープです。図の点のドラッグ、または Attack / Decay / Sustain / Release のノブで変えます。これも Mod Matrix で行き先を決めて使います。
+**Mod Envelope 1 / Mod Envelope 2**: 弾くたびに動く、音量とは別のエンベロープです（2 つあり、それぞれ別の形にできます）。図の点のドラッグ、または Attack / Decay / Sustain / Release のノブで変えます。これも Mod Matrix で行き先を決めて使います。
 
-**Mod Matrix**: 8 つの枠で、「何で（ソース）」「何を（行き先）」「どれだけ」動かすかを決めます。
+**Mod Matrix**（Matrix ページ）: 16 本のルートで、「何で（ソース）」「何を（行き先）」「どれだけ」動かすかを決めます。使い方は 16 章です。
 
-- 左端の番号のスイッチで、その枠を有効にします。
-- ソース: LFO 1 / LFO 2 / Mod Env / Velocity / Key Track / Mod Wheel / Aftertouch / Macro 1〜8
-- 行き先: FM の接続の深さ（FM amounts）、オペレーターの Detune / Level、フィルターの Cutoff / Resonance、Pitch / Level / Pan、エフェクトの Wet など。いまある接続と、ON のオペレーター・エフェクトだけが選べます。Mod Matrix が新しい接続を作ることはありません。
-- 深さ（−1〜+1。1 で行き先の範囲いっぱい）と、効き方のカーブ（Linear / Exp / S-Curve）。Pitch は ±12 半音の範囲なので、小さな値でもはっきり動きます。
-
-**Macro Editor**: マクロの中身を編集します。
+**Macro Editor**（Macros ページ）: マクロの中身を編集します。マクロが Mod Matrix で動かされているときは、マクロ名の右に「Moved by: …」と出ます。
 
 - 左のメニューでマクロ（Macro 1〜8）を選び、右の欄に名前を入れて Return（24 文字まで）。名前は Simple 表示のノブに出ます。DAW のオートメーションでの名前は「Macro 1」などのままです。
 - 空いている行で **Target**（動かす設定）を選ぶと、割り当てが増えます。1 つのマクロに 8 つまでです。外すときは Target を `(none)` にします。
@@ -379,7 +380,8 @@ DAW のプロジェクトには、プリセット名だけでなく**すべて�
 - Windows、AAX、CLAP、AUv3 には対応していません。Intel Mac は実機で確かめていません。
 - FMLUME の中に、編集の取り消し（Undo / Redo）はありません（DAW の取り消しについては 9 章）。
 - MPE、ポリフォニックアフタータッチ、MIDI ラーン、アルペジオの MIDI 出力はありません。
-- フィルター、LFO、Mod Envelope は全部の音で共通の 1 系統です（音ごとに別々には動きません）。Mod Matrix のソース Velocity と Key Track は、最後に弾いた音の値です。
+- フィルター、LFO、Mod Envelope 1 / 2 は全部の音で共通の 1 系統です（音ごとに別々には動きません）。Mod Matrix のソース Velocity と Key Track は、最後に弾いた音の値です。
+- Mod Matrix のルート 9〜16、Polarity、Mod Envelope 2、マクロを行き先にしたルートは、0.1.x の FMLUME では読まれません（16 章の「前の版との互換性」）。
 - Arpeggiator に Latch（離しても鳴り続ける機能）はありません。
 - プリセットを切り替えた瞬間、前の音の余韻にも、新しいプリセットの音量やフィルターがすぐに掛かります。
 - エフェクトの並べ替えは、クロスフェードではなく一瞬音量を下げて行います。
@@ -653,3 +655,70 @@ FMLUME はアルペジオを MIDI として出力しません。アルペジオ�
 
 - 高い音域で濁り（折り返しノイズ）が気になるときは、Performance タブの **Quality** を **High (4x)** にします。CPU の負荷と遅れ（レイテンシー）が増えるので、制作中は初期値の **Standard (2x)** のままにして、書き出しの前だけ上げる使い方もできます。Quality はプロジェクトに保存され、プリセットを切り替えても変わりません。
 - OUT のメーターに `LIMIT` が出ていないかを確かめます。出ていたら、OUT か、音色ごとの **Preset Level** を下げます。
+
+## 16. モジュレーション（Mod Matrix）
+
+Mod Matrix は、LFO やエンベロープ、ベロシティ、マクロなどの「ソース」で、ノブの値を自動で動かす仕組みです。ルート（ソース → 行き先）は 16 本まで作れます。ノブの位置（設定した値）は変わらず、鳴っている音だけが動きます。
+
+### ルートを作る
+
+3 通りあり、どれも同じルートができます（Amount は +25 %）。
+
+- **ドラッグ & ドロップ**: Advanced 表示の Operators、Filter & Mod の Sources、FX の下に、ソースのチップ（LFO 1、LFO 2、Env 1、Env 2、Vel、Key、Wheel、AT、M1〜M8）が並びます。チップを、変調できるノブまでドラッグして離します。変調できないノブの上では受け付けません。チップの下の細い線は、そのソースのいまの値です。使っているソースのチップは枠が光ります。
+- **チップのクリック**: 行き先の一覧が出ます。選ぶとルートができます。
+- **ノブの右クリック**: 「Add modulation」からソースを選びます。
+
+チップの列は、ドロップできるノブのある画面にだけ出ます（Rhythm、Performance、Filter & Mod の Matrix と Macros には出ません）。
+
+### リング
+
+![ルートのあるノブ。外側の細いリングが動く範囲、点がいま鳴っている値](../site/assets/guide/mod_rings.jpg)
+
+ルートのあるノブには、外側に細いリングが出ます。リングは動く範囲、リングの上の点は、いま鳴っている値です。ルートが働いていない（Off、Amount が 0、下の「効かない理由」に当たる）ときは、リングは出ません。
+
+### ノブの右クリックメニュー
+
+- いまのルートが、ソースと Amount と一緒に並びます。それぞれのサブメニューで、**Amount**（±100 %、±50 %、±25 %、±10 %）、**Polarity**、**On**（一時的に止める）、**Show in the Matrix**、**Remove** を選べます。働いていないルートには、理由が括弧で出ます。
+- マクロの割り当ても表示されます（編集は Macros ページで）。
+- 16 本すべて使っているときは、「Add modulation」は選べません。
+
+### Matrix ページ
+
+![Matrix ページ。16 本が 1 画面に並び、右端に効き方と、効かない理由が出る](../site/assets/guide/mod_matrix.jpg)
+
+| 列 | 内容 |
+|---|---|
+| On | ルートの ON / OFF |
+| Source | ソース。LFO 1 / LFO 2 / Mod Env 1 / Mod Env 2 / Velocity / Key Track / Mod Wheel / Aftertouch / Macro 1〜8 |
+| Destination | 行き先（下の表）。いまある接続と、ON のオペレーター・エフェクトだけが選べます |
+| Amount | −100〜+100 %。100 % で行き先の範囲いっぱい。マイナスは逆向き |
+| Polarity | **Auto**: ソースの向きのまま（LFO と Key Track は上下に、ほかは片側へ動く）。**Unipolar**: 片側だけへ動く。**Bipolar**: 上下に動く |
+| Curve | Linear / Exp / S-Curve |
+| × | ルートを消す |
+| Effect | 効き方（`±25 % of the range` など）。働いていないときは、黄色でその理由 |
+
+**行き先**
+
+| グループ | 行き先 |
+|---|---|
+| オペレーター | Ratio、Fixed Hz、Detune、Level、Feedback、Output |
+| FM | いまある接続の FM Amount（Mod Matrix が新しい接続を作ることはありません） |
+| フィルター・LFO | Cutoff、Resonance、Drive、LFO 1 Rate、LFO 2 Rate |
+| 全体 | Pitch（±12 半音）、Level、Pan |
+| エフェクト | 各エフェクトの Wet、Drive の Gain / Tone、Chorus の Rate / Depth / Width、Phaser と Flanger の Rate / Depth / Feedback、Delay の Feedback / Stereo、Reverb の Size |
+| マクロ | Macro 1〜8（マクロの値を動かす。マクロの割り当てがすべて一緒に動く） |
+
+上部の OUT と、Performance タブの Preset Level は行き先になりません。
+
+**効かない理由**（Effect の列とメニューに出る）: Off、ソースや行き先が未選択、ループ（マクロでマクロを動かす、LFO で自分の Rate を動かす）、オペレーターが OFF、Ratio / Fixed Hz のモードが違う、FM の接続がない、フィルターが Off、LFO がテンポ同期中（Rate は効かない）、エフェクトが OFF・FX Bypass、マクロに割り当てがない、Amount が 0。
+
+### マクロとルート
+
+- マクロはソースにも行き先にもなります。マクロを行き先にすると、マクロのノブの位置は変わらず、マクロが動かす割り当て全部が動きます。マクロをソースにしたルートは、その動いた後の値を読みます。
+- マクロでマクロを動かすルートは作れません（ループになるため）。
+- Macro Editor の割り当て先「Mod matrix depths (routes 1-8)」で、マクロがルート 1〜8 の Amount を動かせます（今までどおり）。
+
+### 前の版との互換性
+
+- 前の版で保存したプリセットと DAW のプロジェクトは、同じ音で開きます。
+- 新しい機能（ルート 9〜16、Polarity、Mod Envelope 2、マクロを行き先にしたルート）を使った音色を 0.1.x の FMLUME で開くと、その部分だけが無視されて鳴ります（ルート 1〜8 の、0.1.x にある機能は残ります）。0.1.x で保存し直すと、無視された部分は失われます。

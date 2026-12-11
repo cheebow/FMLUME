@@ -257,13 +257,13 @@ voice[n] = (Σ_i carrierGain_i * output_i[n]) * normalization
 ## 7. モジュレーション
 
 - LFO ×2: shape `sine/triangle/saw/square/randomSmooth`、速度 `0.02〜20Hz` と `1/1〜1/64`テンポ同期（付点/3連を含む）、phase、retrig。
-- `ModEnv`: ADSR ×1（§4.3と同じ数値範囲）。
-- Matrix 8スロット、各 `source`, `target`, `depth(-1..1)`, `curve`, `enabled`。
-- ソース: LFO1, LFO2, ModEnv, Velocity, Keytrack, ModWheel, Aftertouch, Macro1〜8。
-- ターゲット: `opN.level`, `opN.detune`, `edge.J.I.index`（**既存エッジのみ**）, `filter.cutoff`, `filter.resonance`, `master.pan`, `master.level`, `fx.<instance>.wet`、`pitch`。
+- `ModEnv`（Mod Envelope 1）と `modEnv2`（Mod Envelope 2。D-081）: ADSR ×2（§4.3と同じ数値範囲）。どちらも全ボイス共通。
+- Matrix 16ルート（D-081。保存は `matrix` の8個と、使ったときだけ書く `matrixExtra` の最大8個）。各 `source`, `target`, `depth(-1..1)`, `curve`, `enabled`, `polarity(auto/unipolar/bipolar。省略時auto)`。
+- ソース: LFO1, LFO2, ModEnv, ModEnv2, Velocity, Keytrack, ModWheel, Aftertouch, Macro1〜8。
+- ターゲット: `docs/PRESET_SCHEMA.md` の表の「Mod」が○のパラメーター（オペレーターの ratio / fixedHz / detune / level / feedback / carrierGain、`edge.J.I.index`（**既存エッジのみ**）、filter の cutoff / resonance / drive、lfo1/2 の rate、`pitch`、`master.level`、`master.pan`、FX の wet と連続に動かして安全なパラメーター）と、マクロ `macro.1`〜`macro.8`（D-081）。出力の OUT（ホストのパラメーター）と Preset Level（`output.levelDb`）はターゲットにしない。
 - **Mod Matrixで未接続エッジを新規生成しない**。未定義ターゲットのスロットはプリセット読み込み時に無効化して警告を出す。
-- ピッチ・急峻なindex変調など音響上必要な変調を除き、制御信号は最大32サンプルごとに計算し線形補間。Zipper noiseが確認できる場合は対象パラメーターだけオーディオレートへ昇格。
-- ループ（Mod MatrixでMacroを変調する、LFOが自分のrateに帰還する等）は不可。
+- ピッチ・急峻なindex変調など音響上必要な変調を除き、制御信号は最大32サンプルごとに計算し線形補間。Zipper noiseが確認できる場合は対象パラメーターだけオーディオレートへ昇格。ルートの深さの変化（ON/OFF、追加・削除）も同じ時定数で滑らかに移る。
+- ループは不可: Mod Matrix のマクロ（ソース）→マクロ（ターゲット）、LFO が自分の rate を変調するルートは、読み込み時・編集時に無効化する（D-081。それ以外のマクロへのルートは可。マクロのノブの値は変えず、マクロの実効値を動かす）。
 
 ## 8. Sound Explorer
 
@@ -381,14 +381,14 @@ Preset {
   category: enum<Arp,E.Piano,Bell,Bass,Lead,Pad,Poly,Pluck,Brass,Keys,SFX>,
   tags: string[], description: string,
   engine: EnginePatch,
-  macros: Macro[8], matrix: ModSlot[8],
+  macros: Macro[8], matrix: ModSlot[8], matrixExtra?: ModSlot[0..8],  // D-081
   performance: PerformanceState, fx: FxState, output: OutputState,
   metadata: object
 }
 EnginePatch {
   operators: Operator[6],
   edges: {from:int[0..5],to:int[0..5],index:number[0..16]}[],
-  filter: FilterState, lfo: LFOState[2], modEnv: ADSR,
+  filter: FilterState, lfo: LFOState[2], modEnv: ADSR, modEnv2?: ADSR,  // D-081
   pitchBendRange: number[1..24]
 }
 Macro {

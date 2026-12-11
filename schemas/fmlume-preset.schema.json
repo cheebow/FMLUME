@@ -73,6 +73,14 @@
       "minItems": 8,
       "maxItems": 8
     },
+    "matrixExtra": {
+      "description": "Optional (0.2.0, D-081): Mod Matrix routes 9-16. Written only when one of them is used; 0.1.x ignores it.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ModSlot"
+      },
+      "maxItems": 8
+    },
     "performance": {
       "type": "object",
       "properties": {
@@ -1288,6 +1296,10 @@
           "type": "number",
           "minimum": 1,
           "maximum": 24
+        },
+        "modEnv2": {
+          "$ref": "#/$defs/ADSR",
+          "description": "Optional (0.2.0, D-081): Mod Envelope 2. Omitted = the default envelope."
         }
       },
       "required": [
@@ -1395,11 +1407,13 @@
             "macro5",
             "macro6",
             "macro7",
-            "macro8"
+            "macro8",
+            "modEnv2"
           ]
         },
         "target": {
-          "type": "string"
+          "type": "string",
+          "description": "A parameter ID, \"macro.1\"..\"macro.8\" (a macro as a destination, 0.2.0), or \"\"."
         },
         "depth": {
           "type": "number",
@@ -1415,6 +1429,14 @@
         },
         "enabled": {
           "type": "boolean"
+        },
+        "polarity": {
+          "enum": [
+            "auto",
+            "unipolar",
+            "bipolar"
+          ],
+          "description": "Optional (0.2.0, D-081). Omitted = auto."
         }
       },
       "required": [

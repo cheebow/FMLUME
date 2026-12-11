@@ -18,7 +18,8 @@
 | ★`favorite` | bool | 互換のため保持。実際のお気に入りはユーザー設定（DECISIONS D-018） |
 | `engine` | EnginePatch | 音源 |
 | `macros` | Macro[8] | マクロ |
-| `matrix` | ModSlot[8] | Mod Matrix |
+| `matrix` | ModSlot[8] | Mod Matrix のルート 1〜8 |
+| ★`matrixExtra` | ModSlot[0..8] | ルート 9〜16（D-081）。どれかを使ったときだけ書く。0.1.x は読まない |
 | `performance` | object | 下記 |
 | `fx` | object | 下記 |
 | `output` | object | `levelDb`(-24..12): プリセット固有の音量トリム |
@@ -69,38 +70,45 @@
 Macro   { id: "macro.N", name, defaultValue: 0..1,
           mappings: [{ targetParamId, amount: -1..1, curve: linear|exp|sCurve,
                        polarity: bipolar|unipolar, min?: 0..1 (既定0), max?: 0..1 (既定1) }]  // 最大8 }
-ModSlot { source, target: パラメーターID または "", depth: -1..1, curve, enabled }
+ModSlot { source, target: パラメーターID / "macro.1".."macro.8" / "", depth: -1..1, curve, enabled,
+          polarity?: auto|unipolar|bipolar (省略時 auto。auto のときは書かない) }
 ```
 
 - マクロ値50%は常にニュートラル（デルタ0）。`amount` は正規化ドメインでのフルスロー時の変化量。`min/max` は結果の正規化クランプ窓。
-- `source`: `none lfo1 lfo2 modEnv velocity keytrack modWheel aftertouch macro1..macro8`
+- `source`: `none lfo1 lfo2 modEnv modEnv2 velocity keytrack modWheel aftertouch macro1..macro8`（`modEnv2` は D-081）
+- `polarity`（D-081）: `auto` はソースの向きのまま（LFO1/2 と keytrack は両極、ほかは片側）。`unipolar` は両極のソースを 0..1 に、`bipolar` は片側のソースを -1..1 に変える。未知の値は `auto` にして警告。
+- `target` の `macro.N`（D-081）: マクロ N の実効値を動かす（ノブの値は変えない）。ソースがマクロのとき（マクロ→マクロ）と、LFO が自分の rate を指すときはループとして警告付きで無効化。
+- `engine.modEnv2`（★、D-081）: Mod Envelope 2 の ADSR。既定値（0.01 / 0.5 / 0.6 / 0.3）のときは書かない。
 - 存在しないターゲット（接続されていないエッジ等）を指す ModSlot / マッピングは**警告付きで無効化**（エラーにはしない）。ModSlot が未接続エッジを新規生成することはない。
 
 ### ターゲットとなるパラメーターID（公開後不変）
 
+「Mod」の列は Mod Matrix のターゲット。0.2.0 で ○ を増やした（D-081。ID は変えていない）。
+
 | ID | 範囲 | スケール | Macro | Mod |
 |---|---|---|---|---|
-| `opN.ratio` (N=1..6) | 0.125..32 | log | ○ | |
-| `opN.fixedHz` | 0.1..16000 | log | ○ | |
+| `opN.ratio` (N=1..6) | 0.125..32 | log | ○ | ○ |
+| `opN.fixedHz` | 0.1..16000 | log | ○ | ○ |
 | `opN.detune` | -100..100 ct | lin | ○ | ○ |
 | `opN.level` | 0..1 | lin | ○ | ○ |
 | `opN.velocityToLevel` `opN.velocityToIndex` `opN.keyTracking` `opN.phaseOffset` | 0..1 | lin | ○ | |
 | `opN.attack` `opN.decay` `opN.release` | ADSR範囲 | log | ○ | |
 | `opN.sustain` | 0..1 | lin | ○ | |
-| `opN.feedback` | 0..1.5 | lin | ○ | |
-| `opN.carrierGain` | 0..1 | lin | ○ | |
+| `opN.feedback` | 0..1.5 | lin | ○ | ○ |
+| `opN.carrierGain` | 0..1 | lin | ○ | ○ |
 | `edge.J.I.index`（J→I、1始まり。**既存エッジのみ**） | 0..16 rad | lin | ○ | ○ |
 | `filter.cutoff` | 20..20000 Hz | log | ○ | ○ |
 | `filter.resonance` | 0..0.95 | lin | ○ | ○ |
-| `filter.drive` | 0..1 | lin | ○ | |
-| `lfo1.rate` `lfo2.rate` | 0.02..20 Hz | log | ○ | |
+| `filter.drive` | 0..1 | lin | ○ | ○ |
+| `lfo1.rate` `lfo2.rate` | 0.02..20 Hz | log | ○ | ○（自分自身の LFO からは不可） |
 | `modEnv.attack/decay/sustain/release` | ADSR範囲 | | ○ | |
 | `matrix.N.depth` (N=1..8) | -1..1 | lin | ○ | |
 | `pitch` | ±12 半音 | lin | ○ | ○ |
 | `master.level` | 0..2（1=等倍） | lin | ○ | ○ |
 | `master.pan` | -1..1 | lin | ○ | ○ |
-| `fx.<type>.<param>`（下表、離散値を除く） | | | ○ | wet のみ○ |
+| `fx.<type>.<param>`（下表、離散値を除く） | | | ○ | wet と、drive.gain/tone、chorus.rate/depth/width、phaser と flanger の rate/depth/feedback、delay.feedback/stereo、reverb.size |
 | `performance.portamento` | 0..2 s | lin | ○ | |
+| `macro.1`〜`macro.8`（Mod Matrix のターゲットだけ。D-081） | | | | ○（マクロ→マクロは不可） |
 
 離散パラメーター（波形、グラフ、`fx.chorus.voices`、`fx.delay.sync`、`fx.delay.division`）はターゲットにできない。
 
