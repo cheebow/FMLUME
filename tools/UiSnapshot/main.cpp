@@ -244,6 +244,79 @@ struct SnapshotApp final : public juce::JUCEApplication
             return;
         }
         // "--guide <dir>": the pictures of docs/USER_GUIDE.md, with a preset that uses most operators.
+        // "--modulation <dir>": the Mod Matrix pages (D-081) with a few routes, a held note (so the rings show the value
+        // sounding now), at the default and the smallest size.
+        if (tokens.size() >= 2 && tokens[0] == "--modulation")
+        {
+            const juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (tokens[1].unquoted());
+            dir.createDirectory();
+            auto processor = std::make_unique<FmlumeAudioProcessor>();
+            processor->prepareToPlay (48000.0, 512);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (processor->createEditor());
+            auto* editor = dynamic_cast<FmlumeAudioProcessorEditor*> (ed.get());
+            ed->setVisible (true);
+            ed->addToDesktop (0);
+            auto pump = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (200); };
+            using namespace fmlume;
+            processor->withModel ([] (PatchController& pc) {
+                return pc.edit ([] (Preset& p) {
+                    auto& m = p.data.sound.matrix;
+                    auto set = [&m] (int j, ModSource s, int t, float d, RoutePolarity pol = RoutePolarity::Auto, bool on = true) {
+                        m[(size_t) j] = ModSlot {}; m[(size_t) j].source = s; m[(size_t) j].target = (int16_t) t; m[(size_t) j].depth = d;
+                        m[(size_t) j].polarity = pol; m[(size_t) j].enabled = on;
+                    };
+                    p.data.fx.proc[(size_t) FxType::Chorus].enabled = true;
+                    set (1, ModSource::LFO2, pc::op (0, kOpLevel), -0.3f, RoutePolarity::Unipolar);
+                    set (2, ModSource::ModEnv2, pc::op (0, kOpFeedback), 0.4f);
+                    set (3, ModSource::LFO2, pc::macroDest (0), 0.35f);
+                    set (4, ModSource::Velocity, pc::fx (FxType::Chorus, 1), 0.5f, RoutePolarity::Bipolar);
+                    set (5, ModSource::LFO1, pc::filterCutoff, 0.2f);
+                    set (8, ModSource::Macro2, pc::macroDest (2), 0.5f);              // a loop: refused, with the reason shown
+                    set (9, ModSource::ModWheel, pc::op (5, kOpLevel), 0.4f);         // an operator that is off
+                    set (10, ModSource::Keytrack, pc::lfo1Rate, 0.2f, RoutePolarity::Auto, false); // switched off
+                    p.data.sound.engine.modEnv2 = { 0.6f, 1.2f, 0.4f, 0.8f };
+                });
+            });
+            // a held note, so the audio thread writes the values the rings show
+            juce::AudioBuffer<float> buffer (2, 512);
+            for (int b = 0; b < 40; ++b)
+            {
+                juce::MidiBuffer midi;
+                if (b == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+                buffer.clear();
+                processor->processBlock (buffer, midi);
+            }
+            clickButton (*ed, "ADVANCED");
+            pump();
+            auto& adv = editor->getAdvanced();
+            for (const int w : { 1200, 960 })
+            {
+                ed->setSize (w, w == 1200 ? 800 : 660);
+                const juce::String suffix = w == 1200 ? "" : "_min";
+                adv.tabs.setCurrentTabIndex (ui::AdvancedPage::operatorsTab);
+                pump(); adv.tickLive(); pump();
+                save (*ed, dir.getChildFile ("mod_operators" + suffix + ".png"));
+                adv.tabs.setCurrentTabIndex (ui::AdvancedPage::filterModTab);
+                static const char* const names[] = { "sources", "matrix", "macros" };
+                for (int page = 0; page < ui::ModulationTab::kNumPages; ++page)
+                {
+                    adv.modulationTab().showPage (page);
+                    pump(); adv.tickLive(); pump();
+                    save (*ed, dir.getChildFile (juce::String ("mod_") + names[page] + suffix + ".png"));
+                }
+                adv.modulationTab().showPage (0);
+                adv.tabs.setCurrentTabIndex (ui::AdvancedPage::fxTab);
+                pump(); adv.tickLive(); pump();
+                save (*ed, dir.getChildFile ("mod_fx" + suffix + ".png"));
+                adv.tabs.setCurrentTabIndex (ui::AdvancedPage::rhythmTab);
+                pump();
+                save (*ed, dir.getChildFile ("mod_rhythm" + suffix + ".png"));
+            }
+            ed.reset();
+            processor.reset();
+            quit();
+            return;
+        }
         if (tokens.size() >= 2 && tokens[0] == "--guide")
         {
             const juce::File dir (tokens[1]);
@@ -298,6 +371,37 @@ struct SnapshotApp final : public juce::JUCEApplication
             save (*editor, dir.getChildFile ("rhythm.png"));
             tab (4);
             save (*editor, dir.getChildFile ("performance.png"));
+            {
+                // Mod Matrix (D-081), last: the edit marks the preset as edited. A few routes of the kind the guide
+                // describes, on top of the preset's own.
+                using namespace fmlume;
+                processor->withModel ([] (PatchController& pc) {
+                    return pc.edit ([] (Preset& p) {
+                        auto add = [&p] (ModSource s, int t, float d, RoutePolarity pol) {
+                            for (auto& m : p.data.sound.matrix)
+                                if (m.source == ModSource::None && m.target < 0)
+                                {
+                                    m = ModSlot {}; m.source = s; m.target = (int16_t) t; m.depth = d; m.polarity = pol; m.enabled = true;
+                                    return;
+                                }
+                        };
+                        add (ModSource::ModEnv2, pc::op (0, kOpLevel), 0.3f, RoutePolarity::Auto);
+                        add (ModSource::LFO2, pc::op (0, kOpFeedback), 0.2f, RoutePolarity::Unipolar);
+                        add (ModSource::Velocity, pc::macroDest (0), -0.4f, RoutePolarity::Auto);
+                    });
+                });
+                if (auto* ed = dynamic_cast<FmlumeAudioProcessorEditor*> (editor.get()))
+                {
+                    tab (1);
+                    ed->getAdvanced().modulationTab().showPage (ui::ModulationTab::matrixPage);
+                    pump();
+                    save (*editor, dir.getChildFile ("mod_matrix.png"));
+                    ed->getAdvanced().modulationTab().showPage (ui::ModulationTab::sourcesPage);
+                    tab (0);
+                    pump();
+                    save (*editor, dir.getChildFile ("mod_rings.png"));
+                }
+            }
             editor.reset();
             processor.reset();
             quit();

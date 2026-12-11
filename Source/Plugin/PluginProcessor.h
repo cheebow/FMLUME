@@ -116,6 +116,10 @@ public:
 
     // Meters
     float getPeak (int ch) const { return engine.getPeak (ch); }
+    // Modulation display (D-081): what the audio thread wrote at the end of its last block.
+    float getLiveDelta (int code) const { return engine.getLiveDelta (code); }
+    float getLiveMacro (int macro) const { return engine.getLiveMacro (macro); }
+    float getLiveSource (fmlume::ModSource s) const { return engine.getLiveSource (s); }
 
 private:
     HostNotifier hostNotifier; // before every other member: created first, destroyed last

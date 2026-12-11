@@ -6,11 +6,11 @@
 
 namespace ui
 {
-// Interactive ADSR graph: the envelope of the selected operator, or the Mod Envelope.
+// Interactive ADSR graph: the envelope of the selected operator, or Mod Envelope 1 / 2.
 class EnvelopeView final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    enum class Source { SelectedOperator, ModEnvelope };
+    enum class Source { SelectedOperator, ModEnvelope, ModEnvelope2 }; // Mod Envelope 2: same ranges, no parameter codes
     explicit EnvelopeView (Ctx&, Source = Source::SelectedOperator);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;

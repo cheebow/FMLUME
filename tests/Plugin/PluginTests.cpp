@@ -956,9 +956,17 @@ FM_TEST ("uikit", "A disabled value control: double-click, Option-click and righ
             }
         return depthKnob && amountRow;
     };
+    // Filter & Mod has three pages (Sources, Matrix, Macros; D-081): each is shown once, so its controls are refreshed
+    const auto showModPages = [&] {
+        auto& adv = ed->getAdvanced();
+        adv.tabs.setCurrentTabIndex (ui::AdvancedPage::filterModTab);
+        pump();
+        for (int i = ui::ModulationTab::kNumPages; --i >= 0;) { adv.modulationTab().showPage (i); pump(); }
+    };
     for (int attempt = 0; attempt < 6; ++attempt, wait *= 2.0)
     {
         sliders.clear();
+        showModPages();
         walk (*editor);
         sliders.clear();
         gather (*editor);

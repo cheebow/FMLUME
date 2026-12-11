@@ -1,0 +1,312 @@
+// The Mod Matrix on the Advanced view (docs/DECISIONS.md D-081): the Filter & Mod sub-pages, the source chips only
+// below pages with drop targets, no scrolling at the smallest window, adding routes by drop / menus, the knob menu,
+// the rings and the reasons a route does not work.
+#include "TestFramework.h"
+#include "Plugin/PluginEditor.h"
+#include <CoreFoundation/CoreFoundation.h>
+
+namespace
+{
+using namespace fmlume;
+void pump (int ms = 60) { CFRunLoopRunInMode (kCFRunLoopDefaultMode, ms / 1000.0, false); }
+
+ui::ModelKnob* findKnob (juce::Component& root, int code)
+{
+    if (auto* k = dynamic_cast<ui::ModelKnob*> (&root); k != nullptr && k->getCode() == code) return k;
+    for (auto* child : root.getChildren())
+        if (auto* k = findKnob (*child, code)) return k;
+    return nullptr;
+}
+
+juce::Button* findButton (juce::Component& root, const juce::String& text)
+{
+    if (auto* b = dynamic_cast<juce::Button*> (&root); b != nullptr && b->getButtonText() == text) return b;
+    for (auto* child : root.getChildren())
+        if (auto* b = findButton (*child, text)) return b;
+    return nullptr;
+}
+
+bool hasViewport (juce::Component& c)
+{
+    if (dynamic_cast<juce::TextEditor*> (&c) != nullptr) return false; // a text field's own viewport scrolls its text
+    if (dynamic_cast<juce::Viewport*> (&c) != nullptr) return true;
+    for (auto* child : c.getChildren())
+        if (hasViewport (*child)) return true;
+    return false;
+}
+
+struct Editor
+{
+    FmlumeAudioProcessor processor;
+    std::unique_ptr<juce::AudioProcessorEditor> owned;
+    FmlumeAudioProcessorEditor* ed = nullptr;
+    Editor()
+    {
+        processor.prepareToPlay (48000.0, 512);
+        owned.reset (processor.createEditor());
+        ed = dynamic_cast<FmlumeAudioProcessorEditor*> (owned.get());
+        if (ed != nullptr)
+        {
+            ed->getHeader().viewSwitch.button (1).triggerClick(); // ADVANCED
+            pump();
+        }
+    }
+    ui::AdvancedPage& adv() { return ed->getAdvanced(); }
+    Preset preset() { return processor.withModel ([] (PatchController& c) { return c.preset(); }); }
+    void edit (const std::function<void (Preset&)>& fn) { processor.withModel ([&] (PatchController& c) { return c.edit (fn); }); }
+    void show (int tab, int page = 0)
+    {
+        adv().tabs.setCurrentTabIndex (tab);
+        if (tab == ui::AdvancedPage::filterModTab) adv().modulationTab().showPage (page);
+        pump();
+    }
+};
+
+void clearRoutes (Preset& p)
+{
+    for (auto& m : p.data.sound.matrix) m = ModSlot {};
+}
+} // namespace
+
+FM_TEST ("modui", "Tabs: drop-target pages first; Filter & Mod has Sources / Matrix / Macros with exactly one chosen; the chips only below drop-target pages")
+{
+    Editor e;
+    CHECK (e.ed != nullptr);
+    if (e.ed == nullptr) return;
+    auto& adv = e.adv();
+    CHECK (adv.tabs.getTabNames() == juce::StringArray ({ "Operators", "Filter & Mod", "FX", "Rhythm", "Performance" }));
+    struct Case { int tab, page; bool chips; };
+    for (const auto c : { Case { 0, 0, true }, Case { 1, 0, true }, Case { 1, 1, false }, Case { 1, 2, false }, Case { 2, 0, true },
+                          Case { 3, 0, false }, Case { 4, 0, false }, Case { 1, 0, true } })
+    {
+        e.show (c.tab, c.page);
+        CHECK (adv.showsSourceBar() == c.chips);
+        CHECK (adv.sourceBar().isVisible() == c.chips);
+        if (c.tab == ui::AdvancedPage::filterModTab)
+        {
+            int chosen = 0;
+            for (const char* name : { "Sources", "Matrix", "Macros" })
+                if (auto* b = findButton (adv, name)) chosen += b->getToggleState() ? 1 : 0;
+            CHECK (chosen == 1);
+            CHECK (adv.modulationTab().page() == c.page);
+        }
+    }
+    CHECK (adv.sourceBar().numChips() == 16);
+    CHECK (adv.sourceBar().chipSource (0) == ModSource::LFO1 && adv.sourceBar().chipSource (3) == ModSource::ModEnv2
+           && adv.sourceBar().chipSource (15) == ModSource::Macro8);
+}
+
+FM_TEST ("modui", "No scrolling: at the default and the smallest window every page fits, and the Matrix shows all 16 rows")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    for (const auto size : { juce::Point<int> (1200, 800), juce::Point<int> (960, 660) })
+    {
+        e.ed->setSize (size.x, size.y);
+        pump();
+        e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::matrixPage);
+        CHECK (! hasViewport (adv));
+        auto& view = adv.modulationTab().matrix();
+        const auto inAdv = [&adv] (juce::Component& c) { return adv.getLocalArea (&c, c.getLocalBounds()); };
+        const auto visible = adv.getLocalBounds();
+        CHECK (view.getHeight() >= ui::ModMatrixView::kMinHeight);
+        for (int i = 0; i < kNumModRoutes; ++i)
+        {
+            const auto r = inAdv (view.rowComponent (i));
+            CHECK (visible.contains (r));
+            CHECK (r.getHeight() >= ui::ModMatrixView::kMinRowHeight - 2); // 1 px gap above and below each row
+            if (i == 0) std::printf ("    %d x %d: matrix rows %d px high\n", size.x, size.y, r.getHeight());
+        }
+        for (int t = 0; t < adv.tabs.getNumTabs(); ++t)
+            for (int page = 0; page < (t == ui::AdvancedPage::filterModTab ? ui::ModulationTab::kNumPages : 1); ++page)
+            {
+                e.show (t, page);
+                CHECK (! hasViewport (adv));
+                if (adv.sourceBar().isVisible()) CHECK (visible.contains (inAdv (adv.sourceBar())));
+            }
+    }
+}
+
+FM_TEST ("modui", "Adding routes: a drop, a chip's destination menu and the knob menu add one; loops and a full matrix are refused")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    e.edit (clearRoutes);
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::sourcesPage);
+    auto* cutoff = findKnob (adv, pc::filterCutoff);
+    CHECK (cutoff != nullptr && cutoff->isModDestination());
+    if (cutoff == nullptr) return;
+    CHECK (adv.canDropSource (pc::filterCutoff, ModSource::LFO1));
+    adv.dropSource (pc::filterCutoff, ModSource::LFO1);
+    auto p = e.preset();
+    CHECK (p.data.sound.matrix[0].source == ModSource::LFO1 && p.data.sound.matrix[0].target == pc::filterCutoff);
+    CHECK (std::fabs (p.data.sound.matrix[0].depth - ui::modui::kNewRouteDepth) < 1e-6f && p.data.sound.matrix[0].enabled);
+    adv.applySourceMenu (ModSource::ModEnv2, pc::op (0, kOpFeedback) + 1); // a chip's menu: item id = code + 1
+    adv.applyKnobMenu (*cutoff, ui::AdvancedPage::kAddBase + (int) ModSource::Velocity);
+    p = e.preset();
+    CHECK (p.data.sound.matrix[1].source == ModSource::ModEnv2 && p.data.sound.matrix[1].target == pc::op (0, kOpFeedback));
+    CHECK (p.data.sound.matrix[2].source == ModSource::Velocity && p.data.sound.matrix[2].target == pc::filterCutoff);
+    // loops: never offered, never added
+    CHECK (! adv.canDropSource (pc::lfo1Rate, ModSource::LFO1));
+    CHECK (! adv.canDropSource (pc::macroDest (2), ModSource::Macro1));
+    CHECK (adv.canDropSource (pc::macroDest (2), ModSource::LFO1));
+    adv.dropSource (pc::lfo1Rate, ModSource::LFO1);
+    CHECK (ui::modui::usedRoutes (e.preset()) == 3);
+    // all 16 in use: nothing more
+    e.edit ([] (Preset& q) {
+        for (int j = 0; j < kNumModRoutes; ++j)
+        {
+            auto& m = q.data.sound.matrix[(size_t) j];
+            m.source = ModSource::LFO2; m.target = (int16_t) pc::filterCutoff; m.depth = 0.1f; m.enabled = true;
+        }
+    });
+    CHECK (! adv.canDropSource (pc::filterRes, ModSource::LFO1));
+    const auto before = e.preset();
+    adv.dropSource (pc::filterRes, ModSource::LFO1);
+    CHECK (ui::modui::usedRoutes (e.preset()) == kNumModRoutes);
+    for (int j = 0; j < kNumModRoutes; ++j) CHECK (e.preset().data.sound.matrix[(size_t) j].target == before.data.sound.matrix[(size_t) j].target);
+}
+
+FM_TEST ("modui", "The knob menu: amount, polarity, on / off and remove change only that route; the ring shows the range and follows")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    e.edit ([] (Preset& p) {
+        clearRoutes (p);
+        auto& m = p.data.sound.matrix[3];
+        m.source = ModSource::LFO1; m.target = (int16_t) pc::filterCutoff; m.depth = 0.2f; m.enabled = true;
+    });
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::sourcesPage);
+    auto* knob = findKnob (adv, pc::filterCutoff);
+    if (knob == nullptr) { CHECK (false); return; }
+    const auto ring = [&] { adv.refresh (e.preset()); return knob->ring(); };
+    auto r = ring();
+    CHECK (r.shown && std::fabs (r.low + 0.2f) < 1e-6f && std::fabs (r.high - 0.2f) < 1e-6f); // an LFO: both ways
+    const int base = ui::AdvancedPage::kRouteBase + 3 * ui::AdvancedPage::kRouteStride;
+    CHECK (adv.buildKnobMenu (pc::filterCutoff).getNumItems() > 0);
+    adv.applyKnobMenu (*knob, base + ui::AdvancedPage::kAmountBase + 1); // +50 %
+    CHECK (std::fabs (e.preset().data.sound.matrix[3].depth - 0.5f) < 1e-6f);
+    adv.applyKnobMenu (*knob, base + ui::AdvancedPage::kPolarityBase + (int) RoutePolarity::Unipolar);
+    CHECK (e.preset().data.sound.matrix[3].polarity == RoutePolarity::Unipolar);
+    r = ring();
+    CHECK (r.shown && std::fabs (r.low) < 1e-6f && std::fabs (r.high - 0.5f) < 1e-6f); // unipolar: one way
+    adv.applyKnobMenu (*knob, base + ui::AdvancedPage::kAmountBase + 6);                 // -50 %
+    r = ring();
+    CHECK (r.shown && std::fabs (r.low + 0.5f) < 1e-6f && std::fabs (r.high) < 1e-6f);
+    adv.applyKnobMenu (*knob, base + ui::AdvancedPage::kToggleOn);
+    CHECK (! e.preset().data.sound.matrix[3].enabled);
+    CHECK (! ring().shown); // a route that is off: no ring
+    adv.applyKnobMenu (*knob, base + ui::AdvancedPage::kToggleOn);
+    CHECK (e.preset().data.sound.matrix[3].enabled && ring().shown);
+    for (int j = 0; j < kNumModRoutes; ++j)
+        if (j != 3) CHECK (ui::modui::routeIsEmpty (e.preset().data.sound.matrix[(size_t) j]));
+    adv.applyKnobMenu (*knob, base + ui::AdvancedPage::kShowInMatrix);
+    CHECK (adv.tabs.getCurrentTabIndex() == ui::AdvancedPage::filterModTab && adv.modulationTab().page() == ui::ModulationTab::matrixPage);
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::sourcesPage);
+    knob = findKnob (adv, pc::filterCutoff);
+    if (knob == nullptr) { CHECK (false); return; }
+    adv.applyKnobMenu (*knob, base + ui::AdvancedPage::kRemove);
+    CHECK (ui::modui::routeIsEmpty (e.preset().data.sound.matrix[3]));
+    CHECK (! ring().shown);
+    // a knob that is not a modulation destination gets no ring (Phase is not one)
+    e.show (ui::AdvancedPage::operatorsTab);
+    if (auto* phase = findKnob (adv, pc::op (0, kOpPhaseOffset))) CHECK (! phase->isModDestination() && ! phase->ring().shown);
+}
+
+FM_TEST ("modui", "Reasons a route does nothing: off, loop, an operator that is off, Amount 0, a macro without assignments")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto set = [] (Preset& p, int j, ModSource s, int t, float d, bool on = true) {
+        auto& m = p.data.sound.matrix[(size_t) j];
+        m = ModSlot {}; m.source = s; m.target = (int16_t) t; m.depth = d; m.enabled = on;
+    };
+    Preset p = e.preset();
+    clearRoutes (p);
+    set (p, 0, ModSource::LFO1, pc::filterCutoff, 0.3f);
+    set (p, 1, ModSource::LFO1, pc::filterCutoff, 0.3f, false);
+    set (p, 2, ModSource::Macro1, pc::macroDest (1), 0.3f);
+    set (p, 3, ModSource::LFO1, pc::filterCutoff, 0.0f);
+    p.data.sound.engine.operators[5].enabled = false;
+    set (p, 4, ModSource::LFO1, pc::op (5, kOpLevel), 0.3f);
+    p.data.sound.macros[6].numMappings = 0;
+    set (p, 5, ModSource::LFO1, pc::macroDest (6), 0.3f);
+    const HostParams host;
+    CHECK (ui::modui::routeProblem (p, host, 0).isEmpty());
+    CHECK (ui::modui::routeProblem (p, host, 1) == "Off");
+    CHECK (ui::modui::routeProblem (p, host, 2).startsWith ("Loop"));
+    CHECK (ui::modui::routeProblem (p, host, 3) == "Amount is 0");
+    CHECK (ui::modui::routeProblem (p, host, 4) == "Operator 6 is off");
+    CHECK (ui::modui::routeProblem (p, host, 5).isNotEmpty());
+    // the model itself switches a loop off; the reason still says why
+    e.edit ([&p] (Preset& q) { q.data.sound.matrix = p.data.sound.matrix; });
+    const auto stored = e.preset();
+    CHECK (! stored.data.sound.matrix[2].enabled);
+    CHECK (ui::modui::routeProblem (stored, host, 2).startsWith ("Loop"));
+}
+
+FM_TEST ("state", "Mod Matrix in a project state: 16 routes, polarity, Mod Envelope 2 and macro destinations restore to the same sound")
+{
+    const auto render = [] (FmlumeAudioProcessor& p) {
+        p.prepareToPlay (48000.0, 256);
+        juce::AudioBuffer<float> buffer (2, 256), all (2, 256 * 120);
+        for (int b = 0; b < 120; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), 0);
+            if (b == 80) midi.addEvent (juce::MidiMessage::noteOff (1, 57), 0);
+            buffer.clear();
+            p.processBlock (buffer, midi);
+            for (int ch = 0; ch < 2; ++ch) all.copyFrom (ch, b * 256, buffer, ch, 0, 256);
+        }
+        return all;
+    };
+    FmlumeAudioProcessor a;
+    a.withModel ([] (PatchController& c) {
+        return c.edit ([] (Preset& p) {
+            const ModSource sources[] = { ModSource::LFO1, ModSource::LFO2, ModSource::ModEnv, ModSource::ModEnv2 };
+            const int targets[] = { pc::filterCutoff, pc::op (0, kOpFeedback), pc::filterDrive, pc::macroDest (1) };
+            for (int j = 0; j < kNumModRoutes; ++j)
+            {
+                auto& m = p.data.sound.matrix[(size_t) j];
+                m = ModSlot {};
+                m.source = sources[j % 4];
+                m.target = (int16_t) (j < 4 ? targets[j] : pc::op (j % kNumOps, kOpLevel));
+                m.depth = (j % 2 == 0 ? 0.05f : -0.04f) * (float) (1 + j % 3);
+                m.polarity = (RoutePolarity) (j % 3);
+                m.enabled = j != 13;
+            }
+            p.data.sound.engine.modEnv2 = { 0.2f, 0.7f, 0.3f, 0.5f };
+        });
+    });
+    juce::MemoryBlock state;
+    a.getStateInformation (state);
+    FmlumeAudioProcessor b;
+    b.setStateInformation (state.getData(), (int) state.getSize());
+    const auto pa = a.withModel ([] (PatchController& c) { return c.preset(); });
+    const auto pb = b.withModel ([] (PatchController& c) { return c.preset(); });
+    for (int j = 0; j < kNumModRoutes; ++j)
+    {
+        const auto &x = pa.data.sound.matrix[(size_t) j], &y = pb.data.sound.matrix[(size_t) j];
+        CHECK (x.source == y.source && x.target == y.target && x.depth == y.depth && x.polarity == y.polarity && x.enabled == y.enabled);
+    }
+    CHECK (pa.data.sound.engine.modEnv2.a == pb.data.sound.engine.modEnv2.a
+           && pa.data.sound.engine.modEnv2.r == pb.data.sound.engine.modEnv2.r);
+    const auto ra = render (a), rb = render (b);
+    double diff = 0.0, peak = 0.0;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < ra.getNumSamples(); ++i)
+        {
+            diff = std::max (diff, (double) std::fabs (ra.getSample (ch, i) - rb.getSample (ch, i)));
+            peak = std::max (peak, (double) std::fabs (ra.getSample (ch, i)));
+        }
+    CHECK (peak > 0.01);
+    CHECK (diff == 0.0);
+    // saved again: the same bytes
+    juce::MemoryBlock again;
+    b.getStateInformation (again);
+    CHECK (again == state);
+}

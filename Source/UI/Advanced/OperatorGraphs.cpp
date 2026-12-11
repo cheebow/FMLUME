@@ -50,6 +50,7 @@ void EnvelopeView::refresh (const Preset& p)
 {
     const auto& e = p.data.sound.engine;
     if (source == Source::ModEnvelope) { env = e.modEnv; colour = col::violet; }
+    else if (source == Source::ModEnvelope2) { env = e.modEnv2; colour = col::violet; }
     else
     {
         const auto& op = e.operators[(size_t) ctx.selectedOp];
@@ -59,7 +60,7 @@ void EnvelopeView::refresh (const Preset& p)
     repaint();
 }
 
-int EnvelopeView::firstCode() const { return source == Source::ModEnvelope ? pc::modEnvA : pc::op (ctx.selectedOp, kOpEnvA); }
+int EnvelopeView::firstCode() const { return source != Source::SelectedOperator ? pc::modEnvA : pc::op (ctx.selectedOp, kOpEnvA); }
 
 void EnvelopeView::paint (juce::Graphics& g)
 {
@@ -115,6 +116,22 @@ void EnvelopeView::mouseDrag (const juce::MouseEvent& e)
     const int code = firstCode();
     const bool mod = source == Source::ModEnvelope;
     const int op = ctx.selectedOp;
+    if (source == Source::ModEnvelope2)
+    {
+        // no parameter codes: the times use Mod Envelope 1's ranges (the same)
+        const float a = timeFromNorm (code, stageNorm (e.position.x - r.getX(), w));
+        const float decay = timeFromNorm (code + 1, stageNorm (e.position.x - handles[0].x, w));
+        const float sustain = juce::jlimit (0.0f, 1.0f, (r.getBottom() - e.position.y) / r.getHeight());
+        const float rel = timeFromNorm (code + 3, stageNorm (e.position.x - (handles[1].x + w * kHold), w));
+        const int which = dragging;
+        ctx.edit ([=] (Preset& p) {
+            auto& t = p.data.sound.engine.modEnv2;
+            if (which == 0) t.a = a;
+            else if (which == 1) { t.d = decay; t.s = sustain; }
+            else t.r = rel;
+        });
+        return;
+    }
     if (dragging == 0)
         ctx.set (code, timeFromNorm (code, stageNorm (e.position.x - r.getX(), w)));
     else if (dragging == 1)

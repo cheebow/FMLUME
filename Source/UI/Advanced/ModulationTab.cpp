@@ -6,19 +6,19 @@ using namespace fmlume;
 
 namespace
 {
-// Target combos: item id = parameter code + 1, and a dedicated id for "(none)" (code -1).
+// Target combos of the macro editor: item id = parameter code + 1, and a dedicated id for "(none)" (code -1).
 constexpr int kNoneId = 10000;
 int idToCode (int id) { return id == kNoneId ? -1 : id - 1; }
 int codeToId (int code) { return code >= 0 ? code + 1 : kNoneId; }
 
-// Fills a combo with every parameter the predicate accepts, grouped by section. Item id = code + 1.
-void fillTargets (juce::ComboBox& box, const Preset& p, bool modTargetsOnly)
+// Fills a combo with every macro target of this sound, grouped by section. Item id = code + 1.
+void fillTargets (juce::ComboBox& box, const Preset& p)
 {
     box.clear (juce::dontSendNotification);
     box.addItem ("(none)", kNoneId);
     const auto& e = p.data.sound.engine;
     auto accept = [&] (int c) {
-        if (modTargetsOnly ? ! isModTarget (c) : ! isMacroTarget (c)) return false;
+        if (! isMacroTarget (c)) return false;
         if (! paramExists (p.data, c)) return false;
         if (pc::isOp (c) && ! e.operators[(size_t) (c / kOpFieldCount)].enabled) return false;
         if (pc::isFx (c) && ! p.data.fx.proc[(size_t) ((c - pc::fxBase) / kFxParams)].enabled) return false;
@@ -37,7 +37,7 @@ void fillTargets (juce::ComboBox& box, const Preset& p, bool modTargetsOnly)
     section ("FM amounts", pc::edgeBase, pc::filterCutoff);
     for (int k = 0; k < kNumOps; ++k) section ("Operator " + juce::String (k + 1), pc::op (k, 0), pc::op (k + 1, 0));
     section ("Filter / global", pc::filterCutoff, pc::matrixDepthBase);
-    section ("Mod matrix depths", pc::matrixDepthBase, pc::engineCount);
+    section ("Mod matrix depths (routes 1-8)", pc::matrixDepthBase, pc::engineCount);
     section ("Effects", pc::fxBase, pc::fxEnd);
     section ("Performance", pc::portamento, pc::total);
 }
@@ -102,61 +102,6 @@ struct ModulationTab::LfoBox final : public juce::Component
     BoundToggle sync, retrig;
     ModelKnob rate;
     BoundSlider phase;
-};
-
-struct ModulationTab::MatrixRow final : public juce::Component
-{
-    MatrixRow (Ctx& c, int i)
-        : ctx (c), slot (i),
-          enabled (c, juce::String (i + 1), "Enable this modulation slot",
-                   [&c, i] (const Preset& p) { return p.data.sound.matrix[(size_t) i].enabled; },
-                   [&c, i] (Preset& p, bool v) { p.data.sound.matrix[(size_t) i].enabled = v; }),
-          source (c, "Modulation source", labels::list (labels::modSource),
-                  [&c, i] (const Preset& p) { return (int) p.data.sound.matrix[(size_t) i].source; },
-                  [&c, i] (Preset& p, int v) { p.data.sound.matrix[(size_t) i].source = (ModSource) v; }),
-          curve (c, "Response curve", labels::list (labels::curve),
-                 [&c, i] (const Preset& p) { return (int) p.data.sound.matrix[(size_t) i].curve; },
-                 [&c, i] (Preset& p, int v) { p.data.sound.matrix[(size_t) i].curve = (Curve) v; }),
-          depth (c, "", -1.0f, 1.0f, 0.001f, 0.0f, "",
-                 [&c, i] (const Preset& p) { return p.data.sound.matrix[(size_t) i].depth; },
-                 [&c, i] (Preset& p, float v) { p.data.sound.matrix[(size_t) i].depth = v; })
-    {
-        depth.captionWidth = 0;
-        depth.slider.setTooltip ("Depth: 1.0 moves the target across its whole range. Small values go a long way for pitch (0.01 = about a quarter of a semitone).");
-        target.setTooltip ("Modulation target. Only existing connections can be modulated; the matrix never creates new FM connections.");
-        target.onChange = [this] {
-            const int id = target.getSelectedId();
-            if (id == 0) return;
-            const int code = idToCode (id);
-            ctx.edit ([this, code] (Preset& p) {
-                auto& m = p.data.sound.matrix[(size_t) slot];
-                m.target = (int16_t) code;
-                if (code < 0) m.enabled = false;
-            });
-        };
-        for (auto* comp : std::initializer_list<juce::Component*> { &enabled, &source, &target, &curve, &depth }) addAndMakeVisible (comp);
-    }
-    void resized() override
-    {
-        auto r = getLocalBounds();
-        enabled.setBounds (r.removeFromLeft (50));
-        source.setBounds (r.removeFromLeft (r.getWidth() * 22 / 100).reduced (2, 1));
-        target.setBounds (r.removeFromLeft (r.getWidth() * 36 / 100).reduced (2, 1));
-        curve.setBounds (r.removeFromRight (84).reduced (2, 1));
-        depth.setBounds (r.reduced (2, 0));
-    }
-    void refresh (const Preset& p)
-    {
-        enabled.refreshFrom (p); source.refreshFrom (p); curve.refreshFrom (p); depth.refreshFrom (p);
-        const int t = p.data.sound.matrix[(size_t) slot].target;
-        target.setSelectedId (codeToId (t), juce::dontSendNotification);
-    }
-    Ctx& ctx;
-    int slot;
-    BoundToggle enabled;
-    BoundCombo source, curve;
-    juce::ComboBox target;
-    BoundSlider depth;
 };
 
 struct ModulationTab::MappingRow final : public juce::Component
@@ -273,26 +218,89 @@ struct ModulationTab::MappingRow final : public juce::Component
     bool updating = false;
 };
 
-ModulationTab::ModulationTab (Ctx& c) : ctx (c), envGraph (c, EnvelopeView::Source::ModEnvelope)
+// Mod Envelope 2 (no parameter codes): a knob over one ADSR field, scaled like Mod Envelope 1's knob.
+struct ModulationTab::Env2Knob final : public Knob
 {
-    addAndMakeVisible (envGraph);
-    for (int i = 0; i < 2; ++i) { lfos[i] = std::make_unique<LfoBox> (ctx, i); addAndMakeVisible (*lfos[i]); }
+    Env2Knob (Ctx& c, int stage, const juce::String& caption) : Knob (caption), ctx (c), code (pc::modEnvA + stage), field (stage)
+    {
+        slider.setRange (0.0, 1.0, 0.0);
+        slider.textFromValueFunction = [this] (double v) { return juce::String (formatParamValue (code, fromNorm (paramDesc (code), (float) v))); };
+        setTypedValueRule (slider, paramDesc (code).unit, [this] (double v) {
+            const auto& d = paramDesc (code);
+            return (double) toNorm (d, (float) juce::jlimit ((double) d.min, (double) d.max, v));
+        });
+        slider.setTooltip ("Mod Envelope 2 " + juce::String (caption));
+        slider.onValueChange = [this] {
+            if (updating) return;
+            const float v = fromNorm (paramDesc (code), (float) slider.getValue());
+            ctx.edit ([this, v] (Preset& p) { ref (p.data.sound.engine.modEnv2) = v; });
+        };
+        slider.onReset = [this] { slider.setValue (toNorm (paramDesc (code), paramDesc (code).def), juce::sendNotificationSync); };
+    }
+    float& ref (ADSR& e) const { return field == 0 ? e.a : field == 1 ? e.d : field == 2 ? e.s : e.r; }
+    void refresh (const Preset& p)
+    {
+        if (slider.isMouseButtonDown()) return;
+        ADSR e = p.data.sound.engine.modEnv2;
+        updating = true;
+        slider.setValue (toNorm (paramDesc (code), ref (e)), juce::dontSendNotification);
+        slider.updateText();
+        updating = false;
+    }
+    Ctx& ctx;
+    int code, field;
+    bool updating = false;
+};
+
+ModulationTab::ModulationTab (Ctx& c)
+    : ctx (c), envGraph (c, EnvelopeView::Source::ModEnvelope), env2Graph (c, EnvelopeView::Source::ModEnvelope2), matrixView (c)
+{
+    // sub-pages: the sources (and the filter, whose knobs are destinations), the 16 routes, the macro assignments
+    static const char* const pageNames[kNumPages] = { "Sources", "Matrix", "Macros" };
+    static const char* const pageTips[kNumPages] = {
+        "The filter, the two LFOs and the two mod envelopes. Drag a source chip (bottom) onto a knob to modulate it.",
+        "All 16 routes: source, destination, amount, polarity, curve, and why a route does nothing.",
+        "What each macro moves (its assignments). Routes can move macros too: see Matrix." };
+    for (int i = 0; i < kNumPages; ++i)
+    {
+        auto& b = pageButtons[i];
+        b.setButtonText (pageNames[i]);
+        b.setTooltip (pageTips[i]);
+        b.setClickingTogglesState (false);
+        b.setColour (juce::TextButton::buttonOnColourId, col::accent);
+        b.setColour (juce::TextButton::textColourOnId, col::onAccent);
+        b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < kNumPages - 1 ? juce::Button::ConnectedOnRight : 0));
+        b.onClick = [this, i] { showPage (i); };
+        addAndMakeVisible (b);
+    }
+    styleLabel (pageInfo, 11.5f);
+    pageInfo.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (pageInfo);
+
+    // Sources
+    addChildComponent (envGraph);
+    addChildComponent (env2Graph);
+    for (int i = 0; i < 2; ++i) { lfos[i] = std::make_unique<LfoBox> (ctx, i); addChildComponent (*lfos[i]); }
     static const char* const envNames[4] = { "Attack", "Decay", "Sustain", "Release" };
-    for (int i = 0; i < 4; ++i) addAndMakeVisible (envKnobs.add (new ModelKnob (ctx, pc::modEnvA + i, envNames[i])));
-    for (int i = 0; i < kNumModSlots; ++i) addAndMakeVisible (matrix.add (new MatrixRow (ctx, i)));
+    for (int i = 0; i < 4; ++i) addChildComponent (envKnobs.add (new ModelKnob (ctx, pc::modEnvA + i, envNames[i])));
+    for (int i = 0; i < 4; ++i) addChildComponent (env2Knobs.add (new Env2Knob (ctx, i, envNames[i])));
     filterType = std::make_unique<BoundCombo> (ctx, "Filter type", labels::list (labels::filterType),
                                                [this] (const Preset& p) { return (int) p.data.sound.engine.filter.type; },
                                                [this] (Preset& p, int v) { p.data.sound.engine.filter.type = (FilterType) v; });
-    addAndMakeVisible (*filterType);
+    addChildComponent (*filterType);
     static const char* const filterNames[3] = { "Cutoff", "Resonance", "Drive" };
-    for (int i = 0; i < 3; ++i) addAndMakeVisible (filterKnobs.add (new ModelKnob (ctx, pc::filterCutoff + i, filterNames[i])));
+    for (int i = 0; i < 3; ++i) addChildComponent (filterKnobs.add (new ModelKnob (ctx, pc::filterCutoff + i, filterNames[i])));
 
+    // Matrix
+    addChildComponent (matrixView);
+
+    // Macros
     juce::StringArray macroNames;
     for (int i = 0; i < kNumMacros; ++i) macroNames.add ("Macro " + juce::String (i + 1));
     styleCombo (macroSelect, macroNames, "Choose the macro to edit");
     macroSelect.setSelectedItemIndex (0, juce::dontSendNotification);
     macroSelect.onChange = [this] { selectedMacro = juce::jmax (0, macroSelect.getSelectedItemIndex()); refresh (ctx.snapshot()); };
-    addAndMakeVisible (macroSelect);
+    addChildComponent (macroSelect);
     macroName.setFont (font (14.0f));
     macroName.setTooltip ("Display name of this macro in the Simple view. The host automation name stays \"Macro N\".");
     macroName.setInputRestrictions (24);
@@ -304,80 +312,149 @@ ModulationTab::ModulationTab (Ctx& c) : ctx (c), envGraph (c, EnvelopeView::Sour
     };
     macroName.onReturnKey = commitName;
     macroName.onFocusLost = commitName;
-    addAndMakeVisible (macroName);
-    for (int i = 0; i < kMaxMacroMappings; ++i) addAndMakeVisible (mappings.add (new MappingRow (ctx, *this, i)));
+    addChildComponent (macroName);
+    for (int i = 0; i < kMaxMacroMappings; ++i) addChildComponent (mappings.add (new MappingRow (ctx, *this, i)));
     styleLabel (macroHint, 11.5f);
+    styleLabel (macroRoutes, 12.0f, col::text);
     releaseKeysAfterTextEntry (*this); // this tab is not in the editor's hierarchy until it is shown
     macroHint.setText ("Up to 8 targets per macro. Pick a target in the empty row to add one. Range limits how far the macro can move a target.", juce::dontSendNotification);
-    addAndMakeVisible (macroHint);
+    addChildComponent (macroHint);
+    addChildComponent (macroRoutes);
+    showPage (sourcesPage);
 }
 
 ModulationTab::~ModulationTab() = default;
 
+void ModulationTab::showPage (int page)
+{
+    page = juce::jlimit (0, kNumPages - 1, page);
+    // every button is set here (no radio group: turning one off in a group re-enters its onClick)
+    for (int i = 0; i < kNumPages; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
+    const bool changed = page != currentPage;
+    currentPage = page;
+    const bool src = page == sourcesPage, mat = page == matrixPage, mac = page == macrosPage;
+    envGraph.setVisible (src);
+    env2Graph.setVisible (src);
+    for (auto& l : lfos) l->setVisible (src);
+    for (auto* k : envKnobs) k->setVisible (src);
+    for (auto* k : env2Knobs) k->setVisible (src);
+    filterType->setVisible (src);
+    for (auto* k : filterKnobs) k->setVisible (src);
+    matrixView.setVisible (mat);
+    for (auto* comp : std::initializer_list<juce::Component*> { &macroSelect, &macroName, &macroHint, &macroRoutes }) comp->setVisible (mac);
+    for (auto* row : mappings) row->setVisible (mac);
+    if (changed)
+    {
+        resized();
+        repaint();
+        refresh (ctx.snapshot());
+        if (onPageChanged) onPageChanged();
+    }
+}
+
 void ModulationTab::paint (juce::Graphics& g)
 {
-    paintPanel (g, filterArea, "Filter");
-    paintPanel (g, lfoArea, "LFOs");
-    paintPanel (g, envArea, "Mod Envelope");
-    paintPanel (g, matrixArea, "Mod Matrix");
-    paintPanel (g, macroArea, "Macro Editor");
-    if (! mappings.isEmpty())
+    if (currentPage == sourcesPage)
     {
-        // column headers above the mapping rows
-        const auto first = mappings[0]->getBounds();
-        const auto c = MappingRow::columns (first.withY (first.getY() - 16).withHeight (14));
-        g.setColour (col::textDim);
-        g.setFont (font (11.0f));
-        g.drawText ("Target", c.target.reduced (4, 0), juce::Justification::centredLeft);
-        g.drawText ("Amount", c.amount.reduced (4, 0), juce::Justification::centredLeft);
-        g.drawText ("Range", c.range.reduced (6, 0), juce::Justification::centredLeft);
-        g.drawText ("Curve", c.curve.reduced (4, 0), juce::Justification::centredLeft);
-        g.drawText ("Polarity", c.polarity.reduced (4, 0), juce::Justification::centredLeft);
+        paintPanel (g, filterArea, "Filter");
+        paintPanel (g, lfoArea, "LFOs");
+        paintPanel (g, envArea, "Mod Envelope 1");
+        paintPanel (g, env2Area, "Mod Envelope 2");
+    }
+    else if (currentPage == matrixPage) paintPanel (g, matrixArea, "Mod Matrix");
+    else
+    {
+        paintPanel (g, macroArea, "Macro Editor");
+        if (! mappings.isEmpty())
+        {
+            // column headers above the mapping rows
+            const auto first = mappings[0]->getBounds();
+            const auto c = MappingRow::columns (first.withY (first.getY() - 16).withHeight (14));
+            g.setColour (col::textDim);
+            g.setFont (font (11.0f));
+            g.drawText ("Target", c.target.reduced (4, 0), juce::Justification::centredLeft);
+            g.drawText ("Amount", c.amount.reduced (4, 0), juce::Justification::centredLeft);
+            g.drawText ("Range", c.range.reduced (6, 0), juce::Justification::centredLeft);
+            g.drawText ("Curve", c.curve.reduced (4, 0), juce::Justification::centredLeft);
+            g.drawText ("Polarity", c.polarity.reduced (4, 0), juce::Justification::centredLeft);
+        }
     }
 }
 
 void ModulationTab::resized()
 {
     auto r = getLocalBounds().reduced (8);
-    auto left = r.removeFromLeft (r.getWidth() * 46 / 100);
-    r.removeFromLeft (8);
-    auto top = left.removeFromTop (juce::jlimit (200, 244, left.getHeight() * 42 / 100));
-    left.removeFromTop (8);
-    envArea = top.removeFromRight (juce::jmin (250, top.getWidth() * 40 / 100));
-    top.removeFromRight (8);
-    lfoArea = top;
-    matrixArea = left;
-    filterArea = r.removeFromTop (juce::jlimit (120, 150, r.getHeight() * 26 / 100));
-    r.removeFromTop (8);
-    macroArea = r;
+    auto bar = r.removeFromTop (kPageBarHeight);
+    for (int i = 0; i < kNumPages; ++i) pageButtons[i].setBounds (bar.removeFromLeft (110).reduced (0, 2));
+    bar.removeFromLeft (12);
+    pageInfo.setBounds (bar);
+    r.removeFromTop (6);
+    filterArea = lfoArea = envArea = env2Area = matrixArea = macroArea = {};
 
-    auto f = panelContent (filterArea, 12, 8);
-    filterType->setBounds (f.removeFromLeft (juce::jmin (170, f.getWidth() / 3)).withSizeKeepingCentre (juce::jmin (170, f.getWidth() / 3), 26));
-    f.removeFromLeft (10);
-    layoutKnobRow (f, { filterKnobs.begin(), filterKnobs.end() }, 100);
+    if (currentPage == sourcesPage)
+    {
+        // top: LFOs | filter; bottom: Mod Envelope 1 | Mod Envelope 2
+        auto top = r.removeFromTop (juce::jlimit (176, 250, r.getHeight() * 47 / 100));
+        r.removeFromTop (8);
+        lfoArea = top.removeFromLeft (top.getWidth() * 56 / 100);
+        top.removeFromLeft (8);
+        filterArea = top;
+        envArea = r.removeFromLeft ((r.getWidth() - 8) / 2);
+        r.removeFromLeft (8);
+        env2Area = r;
 
-    auto l = lfoArea.reduced (10).withTrimmedTop (22);
-    lfos[0]->setBounds (l.removeFromTop (l.getHeight() / 2).reduced (0, 2));
-    lfos[1]->setBounds (l.reduced (0, 2));
-    auto e = envArea.reduced (8).withTrimmedTop (24);
-    // graph on top, the four knobs (exact values) below it
-    auto knobRow = e.removeFromBottom (juce::jlimit (64, 88, e.getHeight() * 46 / 100));
-    e.removeFromBottom (4);
-    envGraph.setBounds (e);
-    const int kw = knobRow.getWidth() / 4;
-    for (auto* k : envKnobs) k->setBounds (knobRow.removeFromLeft (kw));
-    auto m = matrixArea.reduced (8).withTrimmedTop (26);
-    const int rh = juce::jmin (30, juce::jmax (22, m.getHeight() / kNumModSlots));
-    for (auto* row : matrix) row->setBounds (m.removeFromTop (rh).reduced (0, 2));
-    auto mc = macroArea.reduced (10).withTrimmedTop (26);
-    auto head = mc.removeFromTop (26);
-    macroSelect.setBounds (head.removeFromLeft (110));
-    head.removeFromLeft (8);
-    macroName.setBounds (head.removeFromLeft (juce::jmin (220, head.getWidth())));
-    mc.removeFromTop (22); // room for the column headers
-    macroHint.setBounds (mc.removeFromBottom (18));
-    const int mh = juce::jmin (30, mc.getHeight() / kMaxMacroMappings);
-    for (auto* row : mappings) row->setBounds (mc.removeFromTop (mh).reduced (0, 2));
+        auto f = panelContent (filterArea, 12, 8);
+        filterType->setBounds (f.removeFromTop (28).removeFromLeft (juce::jmin (200, f.getWidth())));
+        f.removeFromTop (4);
+        layoutKnobRow (f, { filterKnobs.begin(), filterKnobs.end() }, 100);
+
+        auto l = lfoArea.reduced (10).withTrimmedTop (22);
+        lfos[0]->setBounds (l.removeFromTop (l.getHeight() / 2).reduced (0, 2));
+        lfos[1]->setBounds (l.reduced (0, 2));
+        const auto layoutEnv = [] (juce::Rectangle<int> area, juce::Component& graph, const std::vector<juce::Component*>& knobs) {
+            auto e = area.reduced (8).withTrimmedTop (24);
+            // knobs (exact values) to the right of the graph when there is room, below it otherwise
+            if (e.getWidth() > e.getHeight() * 2)
+            {
+                auto knobArea = e.removeFromRight (juce::jmin (e.getWidth() / 2, 4 * 76));
+                e.removeFromRight (6);
+                graph.setBounds (e);
+                const int kw = knobArea.getWidth() / 4;
+                const int kh = juce::jmin (knobArea.getHeight(), 96);
+                for (auto* k : knobs) k->setBounds (knobArea.removeFromLeft (kw).withSizeKeepingCentre (kw, kh));
+            }
+            else
+            {
+                auto knobRow = e.removeFromBottom (juce::jlimit (64, 88, e.getHeight() * 46 / 100));
+                e.removeFromBottom (4);
+                graph.setBounds (e);
+                const int kw = knobRow.getWidth() / 4;
+                for (auto* k : knobs) k->setBounds (knobRow.removeFromLeft (kw));
+            }
+        };
+        layoutEnv (envArea, envGraph, { envKnobs.begin(), envKnobs.end() });
+        layoutEnv (env2Area, env2Graph, { env2Knobs.begin(), env2Knobs.end() });
+    }
+    else if (currentPage == matrixPage)
+    {
+        matrixArea = r;
+        matrixView.setBounds (matrixArea.reduced (8).withTrimmedTop (24));
+    }
+    else
+    {
+        macroArea = r;
+        auto mc = macroArea.reduced (10).withTrimmedTop (26);
+        auto head = mc.removeFromTop (26);
+        macroSelect.setBounds (head.removeFromLeft (110));
+        head.removeFromLeft (8);
+        macroName.setBounds (head.removeFromLeft (juce::jmin (220, head.getWidth() / 3)));
+        head.removeFromLeft (12);
+        macroRoutes.setBounds (head);
+        mc.removeFromTop (22); // room for the column headers
+        macroHint.setBounds (mc.removeFromBottom (18));
+        const int mh = juce::jmin (32, mc.getHeight() / kMaxMacroMappings);
+        for (auto* row : mappings) row->setBounds (mc.removeFromTop (mh).reduced (0, 2));
+    }
 }
 
 void ModulationTab::rebuildTargets (const Preset& p)
@@ -387,30 +464,53 @@ void ModulationTab::rebuildTargets (const Preset& p)
     for (auto& op : s.engine.operators) sig << (op.enabled ? '1' : '0');
     for (int i = 0; i < s.engine.numEdges; ++i) sig << (int) s.engine.edges[(size_t) i].from << (int) s.engine.edges[(size_t) i].to;
     for (auto& pr : p.data.fx.proc) sig << (pr.enabled ? 'e' : 'd');
-    for (auto& m : s.matrix) sig << (m.enabled ? 'M' : 'm');
+    for (int j = 0; j < kNumModSlots; ++j) sig << (s.matrix[(size_t) j].enabled ? 'M' : 'm');
     if (sig == targetSignature) return;
     targetSignature = sig;
-    for (auto* row : matrix) fillTargets (row->target, p, true);
-    for (auto* row : mappings) fillTargets (row->target, p, false);
+    for (auto* row : mappings) fillTargets (row->target, p);
 }
 
 void ModulationTab::refresh (const Preset& p)
 {
-    rebuildTargets (p);
-    for (auto& l : lfos) l->refresh (p);
-    for (auto* k : envKnobs) k->refresh();
-    envGraph.refresh (p);
-    filterType->refreshFrom (p);
-    const bool filterOn = p.data.sound.engine.filter.type != FilterType::Off;
-    for (auto* k : filterKnobs) { k->refresh(); k->setAlpha (filterOn ? 1.0f : 0.45f); }
-    for (auto* row : matrix) row->refresh (p);
-    for (auto* row : mappings) row->refresh (p);
-    // A different preset (or slot) replaces the text even while the field has focus, so a pending
-    // edit can never be committed onto the wrong sound.
-    const juce::String owner = juce::String (p.meta.patchId) + ":" + juce::String (selectedMacro);
-    const bool otherOwner = owner != macroNameOwner;
-    macroNameOwner = owner;
-    if (otherOwner || ! macroName.hasKeyboardFocus (true))
-        macroName.setText (p.meta.macroNames[(size_t) selectedMacro], juce::dontSendNotification);
+    if (currentPage == sourcesPage)
+    {
+        for (auto& l : lfos) l->refresh (p);
+        for (auto* k : envKnobs) k->refresh();
+        for (auto* k : env2Knobs) k->refresh (p);
+        envGraph.refresh (p);
+        env2Graph.refresh (p);
+        filterType->refreshFrom (p);
+        const bool filterOn = p.data.sound.engine.filter.type != FilterType::Off;
+        for (auto* k : filterKnobs) { k->refresh(); k->setAlpha (filterOn || k->getCode() == pc::filterDrive ? 1.0f : 0.45f); }
+        pageInfo.setText ({}, juce::dontSendNotification);
+    }
+    else if (currentPage == matrixPage)
+    {
+        matrixView.refresh (p);
+        pageInfo.setText (juce::String (modui::usedRoutes (p)) + " of " + juce::String (kNumModRoutes) + " routes in use. Add one: drag a source chip onto a knob, right-click a knob, or pick a source in an empty row.",
+                          juce::dontSendNotification);
+    }
+    else
+    {
+        rebuildTargets (p);
+        for (auto* row : mappings) row->refresh (p);
+        // A different preset (or slot) replaces the text even while the field has focus, so a pending
+        // edit can never be committed onto the wrong sound.
+        const juce::String owner = juce::String (p.meta.patchId) + ":" + juce::String (selectedMacro);
+        const bool otherOwner = owner != macroNameOwner;
+        macroNameOwner = owner;
+        if (otherOwner || ! macroName.hasKeyboardFocus (true))
+            macroName.setText (p.meta.macroNames[(size_t) selectedMacro], juce::dontSendNotification);
+        // routes that move this macro (they act before its assignments)
+        juce::StringArray into;
+        for (int j = 0; j < kNumModRoutes; ++j)
+        {
+            const auto& m = p.data.sound.matrix[(size_t) j];
+            if (m.target == pc::macroDest (selectedMacro) && ! modui::routeIsEmpty (m))
+                into.add (modui::sourceName (m.source) + " " + modui::depthText (m.depth) + " (route " + juce::String (j + 1) + (m.enabled ? ")" : ", off)"));
+        }
+        macroRoutes.setText (into.isEmpty() ? juce::String ("No route moves this macro.") : "Moved by: " + into.joinIntoString (", "), juce::dontSendNotification);
+        pageInfo.setText ({}, juce::dontSendNotification);
+    }
 }
 } // namespace ui

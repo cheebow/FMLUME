@@ -46,19 +46,68 @@ private:
     std::unique_ptr<juce::SliderParameterAttachment> attachment;
 };
 
+class ModelKnob;
+
+// Drag payload of a modulation source chip ("fmlume-mod-source:<ModSource number>"), D-081.
+inline const juce::String modSourceDragPrefix { "fmlume-mod-source:" };
+int modSourceFromDrag (const juce::var& description); // -1 if not a source chip
+
+// The page that owns the Mod Matrix editing (Advanced). Knobs below it show the modulation ring, take source
+// chips and offer the modulation menu on right-click. Elsewhere (Simple) a knob stays exactly as it was.
+class ModHost
+{
+public:
+    virtual ~ModHost() = default;
+    virtual bool canDropSource (int code, fmlume::ModSource source) = 0;
+    virtual void dropSource (int code, fmlume::ModSource source) = 0;
+    virtual void showKnobMenu (ModelKnob& knob) = 0;
+    void registerKnob (ModelKnob& k);
+    void unregisterKnob (ModelKnob& k);
+    const std::vector<ModelKnob*>& modKnobs() const { return knobs; }
+
+private:
+    std::vector<ModelKnob*> knobs;
+};
+
 // Knob bound to one canonical-model parameter code (edits go through the PatchController).
-class ModelKnob final : public Knob
+// Under a ModHost, a knob that is a Mod Matrix destination also draws the modulation ring: the range the routes
+// can move it in (normalised offsets from the stored value) and a dot at the value sounding now.
+class ModelKnob final : public Knob, public juce::DragAndDropTarget
 {
 public:
     ModelKnob (Ctx& c, int paramCode, const juce::String& caption = {});
+    ~ModelKnob() override;
     void setCode (int paramCode);
     int getCode() const { return code; }
     void refresh();
 
+    struct Ring
+    {
+        bool shown = false;
+        float low = 0.0f, high = 0.0f, live = 0.0f;
+        bool operator== (const Ring& o) const { return shown == o.shown && low == o.low && high == o.high && live == o.live; }
+    };
+    void setRing (const Ring& r);
+    const Ring& ring() const { return shownRing; }
+    bool isModDestination() const;
+    bool dropHighlighted() const { return dropHover; }
+
+    void paintOverChildren (juce::Graphics&) override;
+    void parentHierarchyChanged() override;
+    void mouseDown (const juce::MouseEvent&) override; // right-click on the dial (listened on the slider)
+    bool isInterestedInDragSource (const SourceDetails&) override;
+    void itemDragEnter (const SourceDetails&) override;
+    void itemDragExit (const SourceDetails&) override;
+    void itemDropped (const SourceDetails&) override;
+
 private:
+    void updateInteraction();
     Ctx& ctx;
     int code = -1;
     bool updating = false;
+    ModHost* host = nullptr;
+    Ring shownRing;
+    bool dropHover = false;
 };
 
 // Toggle attached to a host bool parameter.

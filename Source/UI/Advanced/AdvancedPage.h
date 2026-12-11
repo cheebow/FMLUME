@@ -1,23 +1,55 @@
-// The Advanced view: the tab strip with the five editing pages.
+// The Advanced view: the tab strip with the five editing pages, and the Mod Matrix editing on them (D-081): the
+// source chips (only below pages that have knobs to drop them on), the knobs' rings, drop and right-click menu.
 #pragma once
 #include "UI/Advanced/AdvancedTabs.h"
 
 namespace ui
 {
-class AdvancedPage final : public juce::Component
+class AdvancedPage final : public juce::Component, public juce::DragAndDropContainer, public ModHost, private juce::Timer
 {
 public:
     explicit AdvancedPage (Ctx&);
+    ~AdvancedPage() override;
     void resized() override;
+    void visibilityChanged() override;
     void refresh (const fmlume::Preset&);
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
 
+    enum Tab { operatorsTab, filterModTab, fxTab, rhythmTab, performanceTab };
+    // Pages with knobs a source chip can be dropped on: Operators, Filter & Mod > Sources, FX. The others come
+    // after them in the tab strip and do not show the chips.
+    bool showsSourceBar() const;
+    ModSourceBar& sourceBar() { return chips; }
+    ModulationTab& modulationTab() { return modulation; }
+
+    // ModHost
+    bool canDropSource (int code, fmlume::ModSource source) override;
+    void dropSource (int code, fmlume::ModSource source) override;
+    void showKnobMenu (ModelKnob& knob) override;
+
+    // The menus, separately from showing them (tests apply a result directly).
+    juce::PopupMenu buildKnobMenu (int code);
+    void applyKnobMenu (ModelKnob& knob, int result);
+    void applySourceMenu (fmlume::ModSource source, int result);
+    // Menu item ids of the knob menu
+    enum MenuIds { kReset = 1, kTypeValue = 2, kRouteBase = 1000, kRouteStride = 100, kAddBase = 5000 };
+    enum RouteActions { kToggleOn = 0, kPolarityBase = 1, kAmountBase = 10, kRemove = 20, kShowInMatrix = 21 };
+    static constexpr float kAmounts[8] = { 1.0f, 0.5f, 0.25f, 0.1f, -0.1f, -0.25f, -0.5f, -1.0f };
+    void tickLive() { timerCallback(); } // tests: what the timer does
+
 private:
+    void timerCallback() override;
+    void updateSourceBar();
+    void updateRings (const fmlume::Preset&);
+    void routeAdded (int route, fmlume::ModSource source, int code);
     Ctx& ctx;
     OperatorsTab operators;
     ModulationTab modulation;
     FxTab fx;
     RhythmTab rhythm;
     PerformanceTab performance;
+    ModSourceBar chips;
+    std::vector<ModelKnob::Ring> ranges; // per parameter code: the routes' range (live value filled by the timer)
+    int seenTab = -1;
 };
 } // namespace ui
