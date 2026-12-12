@@ -4,6 +4,8 @@
 // under its own mutex (the plug-in: modelMutex; that includes host threads restoring a project).
 #pragma once
 #include "Core/Model.h"
+#include "Core/Params.h"
+#include <cmath>
 #include "Exploration/SoundExplorer.h"
 #include <atomic>
 #include <cstdint>
@@ -64,6 +66,9 @@ public:
     void loadPreset (const Preset& p);
     void newFromCategory (Category c);
     void markSaved (const Preset& saved); // after a successful save: adopt id / name, clear dirty
+    // Preset Level (D-083) moved on the host parameter: the model follows without becoming an edit (no dirty mark,
+    // nothing sent to the engine, which reads the host parameter). Dirty is judged with the host values.
+    void followPresetLevel (float db) { if (std::isfinite (db)) current.data.out.levelDb = clampf (db, -24.0f, 12.0f); }
     // The current preset with live host values folded in (what gets written to disk / state).
     Preset presetForSave (const HostParams& live) const;
     bool setState (const Preset& p, bool edited = false); // host project state; `edited` = it was edited when saved

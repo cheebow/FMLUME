@@ -69,6 +69,7 @@ public:
         // parameters) is delivered after the lock is released.
         HostNotifier::Deferral notifications (hostNotifier);
         std::lock_guard<std::recursive_mutex> lock (modelMutex);
+        followPresetLevel(); // the model sees the Preset Level that is heard (D-083)
         return fn (controller);
     }
     fmlume::PresetManager& presetManager() { return presets; }
@@ -151,6 +152,10 @@ private:
     std::atomic<float>* pQuality = nullptr; std::atomic<float>* pMacro[8] {};
     std::atomic<float>* pFxBypass = nullptr; std::atomic<float>* pQuick[4] {};
     std::atomic<float>* pArp = nullptr; std::atomic<float>* pGate = nullptr;
+    std::atomic<float>* pPresetLevel = nullptr; // "preset.level" (D-083)
+    void followPresetLevel(); // under modelMutex: output.levelDb follows the host parameter "preset.level"
+    float lastModelLevel = 0.0f;                // the output.levelDb last put on the host parameter (under modelMutex)
+    uint64_t levelGeneration = 0;               // the sound generation it belongs to
 
     // UI -> audio note queue
     struct UiNote { uint8_t note, velocity; bool on; juce::uint32 ms; };

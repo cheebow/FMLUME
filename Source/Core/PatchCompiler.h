@@ -22,6 +22,8 @@ struct CompiledPatch
     CompiledEngine engine;
     uint64_t structureHash = 0;
     bool forceNewGeneration = false;
+    // Sound Explorer previews: the candidate's level relative to the current sound's (D-083). 0 otherwise.
+    float levelTrimDb = 0.0f;
 };
 
 struct ValidationResult

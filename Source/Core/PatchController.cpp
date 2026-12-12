@@ -49,7 +49,8 @@ bool PatchController::presetHostValuesEqual (const HostParams& a, const HostPara
     for (int i = 0; i < kNumMacros; ++i) if (! same (a.macro[(size_t) i], b.macro[(size_t) i])) return false;
     for (int i = 0; i < kNumQuick; ++i) if (! same (a.quick[(size_t) i], b.quick[(size_t) i])) return false;
     return a.polyphony == b.polyphony && a.unison == b.unison && same (a.detune, b.detune) && same (a.spread, b.spread)
-        && a.arpEnabled == b.arpEnabled && a.gateEnabled == b.gateEnabled;
+        && a.arpEnabled == b.arpEnabled && a.gateEnabled == b.gateEnabled
+        && (! a.hasPresetLevel || ! b.hasPresetLevel || same (a.presetLevelDb, b.presetLevelDb));
 }
 
 bool PatchController::push (bool forceNew)
@@ -166,6 +167,10 @@ Preset PatchController::presetForSave (const HostParams& live) const
     h = live;
     for (int i = 0; i < kNumMacros; ++i)
         p.data.sound.macros[(size_t) i].defaultValue = clampf (live.macro[(size_t) i], 0.0f, 1.0f);
+    // Preset Level (D-083): the host parameter's value; one that only differs by the parameter's rounding keeps the
+    // stored number (a preset saved again without changes writes the same bytes).
+    if (live.hasPresetLevel && std::isfinite (live.presetLevelDb) && std::abs (live.presetLevelDb - p.data.out.levelDb) > 1.0e-4f)
+        p.data.out.levelDb = clampf (live.presetLevelDb, -24.0f, 12.0f);
     p.meta.pluginVersion = FMLUME_VERSION_STRING;
     return p;
 }

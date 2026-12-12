@@ -90,6 +90,13 @@ Layout FmlumeAudioProcessor::createLayout()
     for (int i = 0; i < 4; ++i) l.add (percentParam (kQuickIds[i], quickNames[i], 0.5f));
     l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "arp.enabled", 1 }, "Arp Enabled", false));
     l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "tranceGate.enabled", 1 }, "Trance Gate Enabled", false));
+    // 0.2 (D-083): added at the end, versionHint 2. The preset's own level (output.levelDb), saved with the sound;
+    // independent of Master Gain (the project's OUT), which a preset never changes.
+    {
+        auto attr = juce::AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1); });
+        l.add (std::make_unique<StrictFloatParameter> (floatFromText (1.0f), juce::ParameterID { "preset.level", 2 }, "Preset Level",
+                                                       juce::NormalisableRange<float> (-24.0f, 12.0f), 0.0f, attr));
+    }
     return l;
 }
 
@@ -110,10 +117,27 @@ FmlumeAudioProcessor::FmlumeAudioProcessor()
     for (int i = 0; i < 4; ++i) pQuick[i] = apvts.getRawParameterValue (kQuickIds[i]);
     pArp = apvts.getRawParameterValue ("arp.enabled");
     pGate = apvts.getRawParameterValue ("tranceGate.enabled");
+    pPresetLevel = apvts.getRawParameterValue ("preset.level");
     eventBuffer.resize (2048);
     scratchR.assign (8192, 0.0f);
 
-    controller.sendPatch = [this] (const PatchData& d, bool forceNew) { return engine.setPatch (d, forceNew); };
+    // Preset Level (D-083): the current sound's output.levelDb goes onto the host parameter when it changes in the
+    // model by an edit (a candidate adopted from the Explorer). A replacement of the whole sound (load, restored
+    // state: a new sound generation) sets it in applyHostValues, with the other host values and inside the host
+    // notification's order. A preview is heard at its level relative to the current sound's.
+    controller.sendPatch = [this] (const PatchData& d, bool forceNew) {
+        float trim = 0.0f;
+        if (&d == &controller.data())
+        {
+            if (controller.soundGeneration() == levelGeneration && d.out.levelDb != lastModelLevel)
+            {
+                lastModelLevel = d.out.levelDb;
+                setParam ("preset.level", d.out.levelDb);
+            }
+        }
+        else trim = d.out.levelDb - controller.data().out.levelDb;
+        return engine.setPatch (d, forceNew, nullptr, trim);
+    };
     controller.applyHostValues = [this] (const HostParams& h) { applyHostValues (h); };
     controller.changed = [this] { modelVersion.fetch_add (1); };
     controller.asyncExplore = true; // Variations are made on a worker thread; the editor collects them (pollExplore)
@@ -162,6 +186,8 @@ HostParams FmlumeAudioProcessor::currentHostParams() const
     for (int i = 0; i < 4; ++i) h.quick[(size_t) i] = finiteOr (pQuick[i]->load(), 0.5f);
     h.arpEnabled = pArp->load() > 0.5f;
     h.gateEnabled = pGate->load() > 0.5f;
+    h.presetLevelDb = juce::jlimit (-24.0f, 12.0f, finiteOr (pPresetLevel->load(), 0.0f));
+    h.hasPresetLevel = true;
     return h;
 }
 
@@ -189,6 +215,11 @@ void FmlumeAudioProcessor::applyHostValues (const HostParams& h)
     setParam ("master.spread", h.spread);
     setParam ("arp.enabled", h.arpEnabled ? 1.0f : 0.0f);
     setParam ("tranceGate.enabled", h.gateEnabled ? 1.0f : 0.0f);
+    // Preset Level (D-083): from the sound's own output.levelDb (also for states saved before 0.2, which have no
+    // host value for it). Master Gain is not touched.
+    lastModelLevel = controller.data().out.levelDb;
+    levelGeneration = controller.soundGeneration();
+    setParam ("preset.level", lastModelLevel);
     // The host parameters now hold the preset's values (as the parameters quantise them).
     controller.setHostBaseline (currentHostParams());
     // Called inside modelMutex, at the end of every replacement of the whole sound (preset load,
@@ -236,6 +267,18 @@ void FmlumeAudioProcessor::timerCallback()
         reportedLatency = latency;
         setLatencySamples (latency);
     }
+    // Preset Level moved by the host (automation, its own controls) or the editor: the model follows (D-083),
+    // so that what is saved, explored and shown is the level that is heard. Not an edit.
+    std::unique_lock<std::recursive_mutex> lock (modelMutex, std::try_to_lock);
+    if (lock.owns_lock()) followPresetLevel();
+}
+
+void FmlumeAudioProcessor::followPresetLevel()
+{
+    const float live = currentHostParams().presetLevelDb;
+    if (std::fabs (live - controller.data().out.levelDb) <= 1.0e-4f) return; // the same, up to the parameter's rounding
+    controller.followPresetLevel (live);
+    lastModelLevel = controller.data().out.levelDb;
 }
 
 bool FmlumeAudioProcessor::pushUiNote (const UiNote& n)

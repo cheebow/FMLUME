@@ -33,7 +33,8 @@ public:
     // Validates, compiles and hands a patch to the audio thread (lock-free mailbox, latest wins).
     // forceNewGeneration: true for preset loads / Explorer previews; false for incremental edits,
     // which update the sounding patch in place when the structure (graph, waveforms) is unchanged.
-    bool setPatch (const PatchData& data, bool forceNewGeneration = true, std::string* error = nullptr);
+    // levelTrimDb: added to the Preset Level host value (an Explorer preview's level against the current sound's, D-083).
+    bool setPatch (const PatchData& data, bool forceNewGeneration = true, std::string* error = nullptr, float levelTrimDb = 0.0f);
     // Tells the engine that the whole sound was just replaced (preset load, restored project state),
     // as opposed to an edit. Call after setPatch, from any thread. If nothing is sounding at the next
     // block (no voice, and the voice path has run out: more than 0.25 s of silence), the global

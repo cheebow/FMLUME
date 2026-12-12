@@ -321,6 +321,9 @@ struct SnapshotApp final : public juce::JUCEApplication
                 adv.tabs.setCurrentTabIndex (ui::AdvancedPage::rhythmTab);
                 pump();
                 save (*ed, dir.getChildFile ("mod_rhythm" + suffix + ".png"));
+                adv.tabs.setCurrentTabIndex (ui::AdvancedPage::performanceTab); // Preset Level as a host knob (D-083)
+                pump();
+                save (*ed, dir.getChildFile ("mod_performance" + suffix + ".png"));
             }
             ed.reset();
             processor.reset();

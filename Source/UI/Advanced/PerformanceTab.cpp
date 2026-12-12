@@ -11,8 +11,7 @@ PerformanceTab::PerformanceTab (Ctx& c)
       bend (c, "Bend Range", 1.0f, 24.0f, 1.0f, 2.0f, " st",
             [this] (const Preset& p) { return p.data.sound.engine.pitchBendRange; },
             [this] (Preset& p, float v) { p.data.sound.engine.pitchBendRange = v; }),
-      presetLevel (c, "Preset Level", -24.0f, 12.0f, 0.1f, 0.0f, " dB",
-                   [] (const Preset& p) { return p.data.out.levelDb; }, [] (Preset& p, float v) { p.data.out.levelDb = v; }),
+      presetLevel (c.proc, "preset.level", "Preset Level"),
       mono (c, "Mono", "One note at a time, last-note priority",
             [] (const Preset& p) { return p.data.perf.mono; }, [] (Preset& p, bool v) { p.data.perf.mono = v; }),
       legato (c, "Legato", "In mono mode, overlapping notes glide without restarting the envelopes",
@@ -28,7 +27,7 @@ PerformanceTab::PerformanceTab (Ctx& c)
     qualityLabel.setText ("Quality", juce::dontSendNotification);
     styleLabel (voiceInfo, 12.5f, col::text);
     styleLabel (hint, 12.5f, col::textDim, juce::Justification::topLeft);
-    hint.setText ("Master, Pan and Quality belong to the project, not to the preset. Preset Level is stored with the sound and is meant for matching loudness between presets.",
+    hint.setText ("Master, Pan and Quality belong to the project, not to the preset. Preset Level is stored with the sound (matching loudness between presets) and a host can automate it.",
                   juce::dontSendNotification);
     for (auto* comp : std::initializer_list<juce::Component*> { &portamento, &bend, &presetLevel, &mono, &legato, &quality, &qualityLabel, &voiceInfo, &hint })
         addAndMakeVisible (comp);
@@ -71,7 +70,6 @@ void PerformanceTab::refresh (const Preset& p)
 {
     portamento.refresh();
     bend.refreshFrom (p);
-    presetLevel.refreshFrom (p);
     mono.refreshFrom (p);
     legato.refreshFrom (p);
     const HostParams h = ctx.proc.currentHostParams();

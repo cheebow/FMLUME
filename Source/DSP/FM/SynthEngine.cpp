@@ -761,7 +761,15 @@ struct SynthEngine::Impl
                                   : fromNorm (paramDesc (pc::portamento), sl.fxBaseNorm[pc::portamento - pc::fxBase] + dl);
         }
 
-        masterGainT = dbToGain (clampf (hostNow.gainDb, -60.0f, 12.0f) + sl.cp.data.out.levelDb);
+        // Preset Level (D-083): the host parameter when there is one, else the patch's own value. A host value that only
+        // differs by the parameter's rounding from the stored one uses the stored one (the same sound as before 0.2).
+        float presetDb = sl.cp.data.out.levelDb;
+        if (hostNow.hasPresetLevel)
+        {
+            const float live = clampf (hostNow.presetLevelDb, -24.0f, 12.0f) + sl.cp.levelTrimDb;
+            if (std::fabs (live - sl.cp.data.out.levelDb) > 1.0e-4f) presetDb = live;
+        }
+        masterGainT = dbToGain (clampf (hostNow.gainDb, -60.0f, 12.0f) + presetDb);
         if (hostNow.gainDb <= -59.95f) masterGainT = 0.0f;
         if (snap) masterGain = masterGainT;
     }
@@ -1375,11 +1383,12 @@ void SynthEngine::prepare (double sampleRate, int maxBlockSize)
 
 void SynthEngine::reset() { impl->resetState(); }
 
-bool SynthEngine::setPatch (const PatchData& data, bool forceNewGeneration, std::string* error)
+bool SynthEngine::setPatch (const PatchData& data, bool forceNewGeneration, std::string* error, float levelTrimDb)
 {
     auto& d = *impl;
     std::lock_guard<std::mutex> lock (d.writerMutex);
     if (! compilePatch (data, d.writerTmp, error)) return false;
+    d.writerTmp.levelTrimDb = std::isfinite (levelTrimDb) ? clampf (levelTrimDb, -36.0f, 36.0f) : 0.0f;
 
     const uint32_t consumed = consumedGen.load (std::memory_order_acquire);
     const bool force = forceNewGeneration || d.lastForcedGen > consumed;

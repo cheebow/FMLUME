@@ -245,6 +245,11 @@ struct HostParams
     std::array<float, kNumQuick> quick { 0.5f, 0.5f, 0.5f, 0.5f };
     bool arpEnabled = false;
     bool gateEnabled = false;
+    // Preset Level (D-083): the host parameter "preset.level" is the running value of output.levelDb. The plug-in sets
+    // hasPresetLevel; tools and tests without the host parameter leave it false and the engine uses output.levelDb.
+    // Not written into the state's host values (the level is saved in the preset's "output" block).
+    float presetLevelDb = 0.0f;
+    bool hasPresetLevel = false;
 };
 
 struct PatchData

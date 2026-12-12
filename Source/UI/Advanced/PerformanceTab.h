@@ -15,7 +15,8 @@ private:
     Ctx& ctx;
     juce::OwnedArray<HostKnob> hostKnobs; // polyphony, unison, detune, spread, master, pan
     ModelKnob portamento;
-    BoundKnob bend, presetLevel;
+    BoundKnob bend;
+    HostKnob presetLevel; // the host parameter "preset.level" (D-083)
     BoundToggle mono, legato;
     juce::ComboBox quality;
     std::unique_ptr<juce::ComboBoxParameterAttachment> qualityAttachment;
