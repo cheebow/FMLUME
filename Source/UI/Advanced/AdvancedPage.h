@@ -26,6 +26,8 @@ public:
     bool canDropSource (int code, fmlume::ModSource source) override;
     void dropSource (int code, fmlume::ModSource source) override;
     void showKnobMenu (ModelKnob& knob) override;
+    void dragRouteDepth (ModelKnob& knob, int route, float depth, bool finished) override;
+    juce::String routeHandleText (const ModelKnob& knob, int route) override;
 
     // The menus, separately from showing them (tests apply a result directly).
     juce::PopupMenu buildKnobMenu (int code);

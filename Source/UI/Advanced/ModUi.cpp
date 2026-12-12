@@ -262,6 +262,7 @@ ModelKnob::Ring ringRange (const Preset& p, int code)
         r.shown = true;
         r.low += std::min (a, b);
         r.high += std::max (a, b);
+        r.handles.push_back ({ j, m.depth });
     }
     return r;
 }

@@ -508,3 +508,73 @@ FM_TEST ("modui", "While a chip is dragged: knobs a drop would add a route to ar
     CHECK (ui::modui::dropProblem (e.preset(), ModSource::LFO1, pc::op (0, kOpLevel)).contains ("16 routes"));
     adv.updateDragHints (-1);
 }
+
+FM_TEST ("modui", "Ring handles: each route has a handle at the end of its amount; dragging it up or down changes only that route (Shift = fine); the knob itself still turns elsewhere")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    e.edit ([] (Preset& p) {
+        clearRoutes (p);
+        auto& a = p.data.sound.matrix[3];
+        a.source = ModSource::LFO1; a.target = (int16_t) pc::filterCutoff; a.depth = 0.2f; a.enabled = true;
+        auto& b = p.data.sound.matrix[5];
+        b.source = ModSource::LFO2; b.target = (int16_t) pc::filterCutoff; b.depth = -0.3f; b.enabled = true;
+    });
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::sourcesPage);
+    auto* knob = findKnob (adv, pc::filterCutoff);
+    if (knob == nullptr) { CHECK (false); return; }
+    adv.refresh (e.preset());
+    const auto& r = knob->ring();
+    CHECK (r.shown && r.handles.size() == 2);
+    if (r.handles.size() != 2) return;
+    CHECK (r.handles[0].route == 3 && std::fabs (r.handles[0].depth - 0.2f) < 1e-6f);
+    CHECK (r.handles[1].route == 5 && std::fabs (r.handles[1].depth + 0.3f) < 1e-6f);
+
+    // the handle is found where it is drawn, and the mouse there reaches the handle layer, not the slider
+    const auto at = knob->handlePoint (3);
+    CHECK (knob->handleAt (at) == 3 && knob->handleAt (knob->handlePoint (5)) == 5);
+    auto* hit = adv.getComponentAt (adv.getLocalPoint (knob, at).roundToInt());
+    CHECK (hit != nullptr && hit != &knob->slider && hit->getParentComponent() == knob);
+    // the knob's centre still belongs to the slider
+    const auto centre = knob->slider.getBounds().getCentre();
+    CHECK (knob->handleAt (centre.toFloat()) == -1);
+    CHECK (adv.getComponentAt (adv.getLocalPoint (knob, centre)) != hit);
+    if (hit == nullptr) return;
+
+    // a real press and drag on the layer: 40 px up = +20 %
+    const auto event = [&] (juce::Point<float> pos, juce::ModifierKeys mods) {
+        const auto now = juce::Time::getCurrentTime();
+        const auto local = hit->getLocalPoint (knob, pos), down = hit->getLocalPoint (knob, at);
+        return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), local, mods, juce::MouseInputSource::defaultPressure,
+                                 juce::MouseInputSource::defaultOrientation, juce::MouseInputSource::defaultRotation,
+                                 juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY, hit, hit, now, down, now, 1, true);
+    };
+    const double valueBefore = knob->slider.getValue();
+    hit->mouseDown (event (at, juce::ModifierKeys::leftButtonModifier));
+    CHECK (knob->activeHandle() == 3);
+    hit->mouseDrag (event (at.translated (0.0f, -40.0f), juce::ModifierKeys::leftButtonModifier));
+    CHECK (std::fabs (e.preset().data.sound.matrix[3].depth - 0.4f) < 1e-4f);
+    // Shift: 10 px more = +1 %
+    hit->mouseDrag (event (at.translated (0.0f, -50.0f), juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier)));
+    CHECK (std::fabs (e.preset().data.sound.matrix[3].depth - 0.41f) < 1e-4f);
+    hit->mouseUp (event (at.translated (0.0f, -50.0f), juce::ModifierKeys::leftButtonModifier));
+    CHECK (knob->activeHandle() == -1 || knob->activeHandle() == 3); // (hover may stay)
+    CHECK (std::fabs (e.preset().data.sound.matrix[3].depth - 0.41f) < 1e-4f);
+    CHECK (std::fabs (e.preset().data.sound.matrix[5].depth + 0.3f) < 1e-6f); // the other route is untouched
+    CHECK (knob->slider.getValue() == valueBefore);                            // and so is the knob's value
+    CHECK (adv.routeHandleText (*knob, 3).contains ("LFO 1") && adv.routeHandleText (*knob, 3).contains ("+41 %"));
+    adv.refresh (e.preset());
+    CHECK (std::fabs (knob->ring().handles[0].depth - 0.41f) < 1e-4f);
+
+    // the amount stops at -100 % .. +100 %
+    knob->beginHandleDrag (5);
+    knob->handleDragged (1000.0f, false);
+    knob->endHandleDrag();
+    CHECK (std::fabs (e.preset().data.sound.matrix[5].depth + 1.0f) < 1e-6f);
+
+    // a route that is off has no handle (and no ring), so nothing to grab
+    e.edit ([] (Preset& p) { p.data.sound.matrix[3].enabled = false; p.data.sound.matrix[5].enabled = false; });
+    adv.refresh (e.preset());
+    CHECK (knob->ring().handles.empty() && knob->handleAt (at) == -1);
+}

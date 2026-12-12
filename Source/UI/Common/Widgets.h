@@ -61,6 +61,10 @@ public:
     virtual bool canDropSource (int code, fmlume::ModSource source) = 0;
     virtual void dropSource (int code, fmlume::ModSource source) = 0;
     virtual void showKnobMenu (ModelKnob& knob) = 0;
+    // A route's handle on the ring was dragged: set route `route`'s amount (depth) to `depth`. `finished` on release.
+    virtual void dragRouteDepth (ModelKnob& knob, int route, float depth, bool finished) = 0;
+    // Hover text of a route's handle ("LFO 1 > Cutoff +25 %").
+    virtual juce::String routeHandleText (const ModelKnob& knob, int route) = 0;
     void registerKnob (ModelKnob& k);
     void unregisterKnob (ModelKnob& k);
     const std::vector<ModelKnob*>& modKnobs() const { return knobs; }
@@ -71,7 +75,9 @@ private:
 
 // Knob bound to one canonical-model parameter code (edits go through the PatchController).
 // Under a ModHost, a knob that is a Mod Matrix destination also draws the modulation ring: the range the routes
-// can move it in (normalised offsets from the stored value) and a dot at the value sounding now.
+// can move it in (normalised offsets from the stored value), a dot at the value sounding now, and a handle per route
+// at the end of its amount (the stored value + depth): dragging a handle up or down changes that route's amount
+// (series rule PS-002 R31; Shift = fine). The live dot is smaller and filled; handles are larger rings.
 class ModelKnob final : public Knob, public juce::DragAndDropTarget
 {
 public:
@@ -81,18 +87,38 @@ public:
     int getCode() const { return code; }
     void refresh();
 
+    struct Handle
+    {
+        int route = -1;
+        float depth = 0.0f; // normalised offset of the handle from the stored value
+        bool operator== (const Handle& o) const { return route == o.route && depth == o.depth; }
+    };
     struct Ring
     {
         bool shown = false;
         float low = 0.0f, high = 0.0f, live = 0.0f;
-        bool operator== (const Ring& o) const { return shown == o.shown && low == o.low && high == o.high && live == o.live; }
+        std::vector<Handle> handles;
+        bool operator== (const Ring& o) const
+        {
+            return shown == o.shown && low == o.low && high == o.high && live == o.live && handles == o.handles;
+        }
     };
     void setRing (const Ring& r);
     const Ring& ring() const { return shownRing; }
     bool isModDestination() const;
     bool dropHighlighted() const { return dropHover; }
+    // The route whose handle is at `pos` (this knob's coordinates; the topmost one), or -1.
+    int handleAt (juce::Point<float> pos) const;
+    juce::Point<float> handlePoint (int route) const; // centre of a route's handle, this knob's coordinates
+    int activeHandle() const { return dragRoute >= 0 ? dragRoute : hoverRoute; }
+    // Mouse on a handle (the handle layer calls these; tests too). dy: pixels moved down since the press.
+    void beginHandleDrag (int route);
+    void handleDragged (float dy, bool fine);
+    void endHandleDrag();
+    static constexpr float handlePixelsPerUnit = 200.0f; // 200 px up = +100 % (Shift: 1/5)
 
     void paintOverChildren (juce::Graphics&) override;
+    void resized() override;
     void parentHierarchyChanged() override;
     void mouseDown (const juce::MouseEvent&) override; // right-click on the dial (listened on the slider)
     bool isInterestedInDragSource (const SourceDetails&) override;
@@ -102,12 +128,26 @@ public:
 
 private:
     void updateInteraction();
+    struct RingGeometry
+    {
+        juce::Point<float> centre;
+        float radius = 0.0f, start = 0.0f, end = 0.0f;
+        float angleAt (float proportion) const { return start + juce::jlimit (0.0f, 1.0f, proportion) * (end - start); }
+        juce::Point<float> pointAt (float proportion) const { return centre.getPointOnCircumference (radius, angleAt (proportion)); }
+    };
+    RingGeometry ringGeometry() const;
+    float storedProportion() const;
+    struct HandleLayer;
+    friend struct HandleLayer;
     Ctx& ctx;
     int code = -1;
     bool updating = false;
     ModHost* host = nullptr;
     Ring shownRing;
     bool dropHover = false;
+    int hoverRoute = -1, dragRoute = -1;
+    float dragDepth = 0.0f, dragLastDy = 0.0f; // the amount being dragged (unrounded), the last movement seen
+    std::unique_ptr<HandleLayer> handleLayer;
 };
 
 // Toggle attached to a host bool parameter.

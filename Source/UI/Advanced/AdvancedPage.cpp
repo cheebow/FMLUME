@@ -263,6 +263,35 @@ juce::PopupMenu AdvancedPage::buildKnobMenu (int code)
     return menu;
 }
 
+juce::String AdvancedPage::routeHandleText (const ModelKnob& knob, int route)
+{
+    const int code = knob.getCode();
+    if (code < 0 || route < 0 || route >= kNumModRoutes) return {};
+    const auto p = ctx.snapshot();
+    const auto& m = p.data.sound.matrix[(size_t) route];
+    if (m.target != code) return {};
+    return "Route " + juce::String (route + 1) + ": " + modui::sourceName (m.source) + " > " + utf8 (paramDisplayName (code)) + " "
+         + modui::depthText (m.depth);
+}
+
+void AdvancedPage::dragRouteDepth (ModelKnob& knob, int route, float depth, bool finished)
+{
+    const int code = knob.getCode();
+    if (code < 0 || route < 0 || route >= kNumModRoutes) return;
+    depth = juce::jlimit (-1.0f, 1.0f, depth);
+    bool same = true;
+    ctx.edit ([&] (Preset& p) {
+        auto& m = p.data.sound.matrix[(size_t) route];
+        if (m.target != code) return; // the route changed under the mouse
+        same = false;
+        m.depth = depth;
+    });
+    if (same) return;
+    updateRings (ctx.snapshot());
+    ctx.say (routeHandleText (knob, route));
+    if (finished && ctx.refreshAll) ctx.refreshAll(); // the Matrix and the chips show the new amount
+}
+
 void AdvancedPage::showKnobMenu (ModelKnob& knob)
 {
     const int code = knob.getCode();
