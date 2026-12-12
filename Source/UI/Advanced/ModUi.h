@@ -15,6 +15,8 @@ int freeRoute (const fmlume::Preset&);   // first empty route, -1 when all 16 ar
 int usedRoutes (const fmlume::Preset&);
 bool targetAvailable (const fmlume::Preset&, int code);                // the destination exists in this sound
 bool canRoute (const fmlume::Preset&, fmlume::ModSource, int code);    // a valid destination, and not a loop
+// Why a drop of `source` on the knob of `code` would add no route (empty: it would add one). Shown while dragging.
+juce::String dropProblem (const fmlume::Preset&, fmlume::ModSource, int code);
 int addRoute (fmlume::Preset&, fmlume::ModSource, int code, float depth = kNewRouteDepth); // route index, -1 if full / refused
 // Why route j changes nothing now (empty when it works, and for an empty route).
 juce::String routeProblem (const fmlume::Preset&, const fmlume::HostParams&, int j);

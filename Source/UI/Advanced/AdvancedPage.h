@@ -36,6 +36,11 @@ public:
     enum RouteActions { kToggleOn = 0, kPolarityBase = 1, kAmountBase = 10, kRemove = 20, kShowInMatrix = 21 };
     static constexpr float kAmounts[8] = { 1.0f, 0.5f, 0.25f, 0.1f, -0.1f, -0.25f, -0.5f, -1.0f };
     void tickLive() { timerCallback(); } // tests: what the timer does
+    // While a source chip is dragged: every knob on the page is marked (1 = a drop adds a route, 2 = it does not:
+    // dimmed; hovering it says why in the status line). Called by the timer; tests pass the source.
+    void updateDragHints (int source);
+    int dragHintFor (const juce::Component& knob) const;
+    void paintOverChildren (juce::Graphics&) override;
 
 private:
     void timerCallback() override;
@@ -51,5 +56,9 @@ private:
     ModSourceBar chips;
     std::vector<ModelKnob::Ring> ranges; // per parameter code: the routes' range (live value filled by the timer)
     int seenTab = -1;
+    struct Hint { juce::Component::SafePointer<kit::Knob> knob; bool valid; };
+    std::vector<Hint> hints;
+    int hintSource = -1;
+    juce::Component::SafePointer<kit::Knob> hovered;
 };
 } // namespace ui

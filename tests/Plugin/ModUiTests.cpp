@@ -469,3 +469,42 @@ FM_TEST ("state", "Voice routes and the voice source settings restore from a pro
     CHECK (peak > 0.01);
     CHECK (diff == 0.0);
 }
+
+FM_TEST ("modui", "While a chip is dragged: knobs a drop would add a route to are marked, the others dimmed with the reason; JUCE finds the knob as the drop target")
+{
+    Editor e;
+    CHECK (e.ed != nullptr);
+    if (e.ed == nullptr) return;
+    auto& adv = e.adv();
+    e.edit ([] (Preset& p) { clearRoutes (p); });
+    e.show (ui::AdvancedPage::operatorsTab);
+    auto* level = findKnob (adv, pc::op (0, kOpLevel));
+    auto* attack = findKnob (adv, pc::op (0, kOpEnvA));
+    CHECK (level != nullptr && attack != nullptr);
+    if (level == nullptr || attack == nullptr) return;
+    adv.updateDragHints ((int) ModSource::LFO1);
+    CHECK (adv.dragHintFor (*level) == 1);
+    CHECK (adv.dragHintFor (*attack) == 2); // envelope times are not destinations
+    CHECK (ui::modui::dropProblem (e.preset(), ModSource::LFO1, pc::op (0, kOpEnvA)).contains ("not a modulation destination"));
+    // the way JUCE looks for a drop target: the component under the point, then its parents
+    auto targetAt = [&] (ui::ModelKnob& k) -> juce::DragAndDropTarget* {
+        const auto at = adv.getLocalArea (&k, k.slider.getBounds()).getCentre();
+        const juce::DragAndDropTarget::SourceDetails details (ui::modSourceDragPrefix + juce::String ((int) ModSource::LFO1), nullptr, {});
+        for (auto* c = adv.getComponentAt (at); c != nullptr; c = c->getParentComponent())
+            if (auto* t = dynamic_cast<juce::DragAndDropTarget*> (c); t != nullptr && t->isInterestedInDragSource (details)) return t;
+        return nullptr;
+    };
+    CHECK (targetAt (*level) == level);
+    CHECK (targetAt (*attack) == nullptr);
+    adv.updateDragHints (-1);
+    CHECK (adv.dragHintFor (*level) == 0);
+    // all 16 routes used: every knob is dimmed, and the reason says so
+    e.edit ([] (Preset& p) {
+        for (auto& m : p.data.sound.matrix) { m = ModSlot {}; m.source = ModSource::LFO2; m.target = (int16_t) pc::filterCutoff; m.depth = 0.1f; m.enabled = true; }
+    });
+    pump();
+    adv.updateDragHints ((int) ModSource::LFO1);
+    CHECK (adv.dragHintFor (*level) == 2);
+    CHECK (ui::modui::dropProblem (e.preset(), ModSource::LFO1, pc::op (0, kOpLevel)).contains ("16 routes"));
+    adv.updateDragHints (-1);
+}

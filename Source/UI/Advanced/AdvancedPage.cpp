@@ -93,13 +93,89 @@ void AdvancedPage::timerCallback()
     }
     if (chips.isVisible()) chips.tickLive();
     if (tabs.getCurrentTabIndex() == filterModTab) modulation.tickLive();
+    updateDragHints (isDragAndDropActive() ? modSourceFromDrag (getCurrentDragDescription()) : -1);
+}
+
+namespace
+{
+void collectKnobs (juce::Component& c, std::vector<kit::Knob*>& out)
+{
+    if (! c.isVisible()) return;
+    if (auto* k = dynamic_cast<kit::Knob*> (&c)) { out.push_back (k); return; }
+    for (auto* child : c.getChildren()) collectKnobs (*child, out);
+}
+} // namespace
+
+void AdvancedPage::updateDragHints (int source)
+{
+    if (source <= 0) source = -1;
+    if (source != hintSource)
+    {
+        hintSource = source;
+        hints.clear();
+        hovered = nullptr;
+        if (source > 0)
+        {
+            const Preset p = ctx.snapshot();
+            std::vector<kit::Knob*> knobs;
+            collectKnobs (tabs, knobs);
+            for (auto* k : knobs)
+            {
+                auto* mk = dynamic_cast<ModelKnob*> (k);
+                hints.push_back ({ k, mk != nullptr && mk->isModDestination() && mk->isEnabled()
+                                          && modui::dropProblem (p, (ModSource) source, mk->getCode()).isEmpty() });
+            }
+        }
+        repaint();
+    }
+    if (source <= 0) return;
+    // the knob under the mouse: say what a drop there would do
+    kit::Knob* over = nullptr;
+    for (auto* c = getComponentAt (getMouseXYRelative()); c != nullptr && c != this && over == nullptr; c = c->getParentComponent())
+        over = dynamic_cast<kit::Knob*> (c);
+    if (over == hovered.getComponent()) return;
+    hovered = over;
+    if (over == nullptr) return;
+    const auto s = (ModSource) source;
+    auto* mk = dynamic_cast<ModelKnob*> (over);
+    const auto name = mk != nullptr && mk->getCode() >= 0 ? utf8 (paramDisplayName (mk->getCode())) : over->getCaption();
+    const auto problem = mk != nullptr && mk->getCode() >= 0 ? modui::dropProblem (ctx.snapshot(), s, mk->getCode())
+                                                              : juce::String ("this knob is not a modulation destination");
+    if (problem.isEmpty()) ctx.say ("Drop: " + modui::sourceName (s) + " > " + name + " " + modui::depthText (modui::kNewRouteDepth));
+    else ctx.say ("Cannot drop " + modui::sourceName (s) + " on " + name + ": " + problem);
+}
+
+int AdvancedPage::dragHintFor (const juce::Component& knob) const
+{
+    for (const auto& h : hints)
+        if (h.knob.getComponent() == &knob) return h.valid ? 1 : 2;
+    return 0;
+}
+
+void AdvancedPage::paintOverChildren (juce::Graphics& g)
+{
+    for (const auto& h : hints)
+    {
+        auto* k = h.knob.getComponent();
+        if (k == nullptr || ! k->isShowing()) continue;
+        const auto r = getLocalArea (k, k->slider.getBounds()).toFloat().reduced (2.0f);
+        if (h.valid)
+        {
+            g.setColour (col::accent.withAlpha (0.6f));
+            g.drawRoundedRectangle (r, 8.0f, 1.2f);
+        }
+        else
+        {
+            g.setColour (col::bg.withAlpha (0.6f)); // dimmed: a drop here adds nothing
+            g.fillRoundedRectangle (r, 8.0f);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------- routes
 bool AdvancedPage::canDropSource (int code, ModSource source)
 {
-    const Preset p = ctx.snapshot();
-    return modui::freeRoute (p) >= 0 && modui::canRoute (p, source, code);
+    return modui::dropProblem (ctx.snapshot(), source, code).isEmpty();
 }
 
 void AdvancedPage::dropSource (int code, ModSource source)

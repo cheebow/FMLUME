@@ -99,6 +99,18 @@ bool canRoute (const Preset& p, ModSource s, int code)
     return s != ModSource::None && (int) s < (int) ModSource::Count && targetAvailable (p, code) && ! routeWouldLoop (p.data.sound, s, code);
 }
 
+juce::String dropProblem (const Preset& p, ModSource s, int code)
+{
+    if (code < 0 || ! isRouteTarget (code)) return "this knob is not a modulation destination";
+    if (! pc::isMacroDest (code) && ! paramExists (p.data, code)) return "this setting is not used in this sound";
+    if (pc::isOp (code) && ! p.data.sound.engine.operators[(size_t) (code / kOpFieldCount)].enabled)
+        return "Operator " + juce::String (code / kOpFieldCount + 1) + " is off";
+    if (routeWouldLoop (p.data.sound, s, code)) return "it would make a loop (this setting moves " + sourceName (s) + ")";
+    if (freeRoute (p) < 0) return "all 16 routes are in use (remove one in Filter & Mod > Matrix)";
+    if (! canRoute (p, s, code)) return "this route is not possible";
+    return {};
+}
+
 int addRoute (Preset& p, ModSource s, int code, float depth)
 {
     if (! canRoute (p, s, code)) return -1;
