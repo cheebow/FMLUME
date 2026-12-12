@@ -11,6 +11,7 @@
 
 #include <cheebow/audio/ui/Controls.h>
 #include <cheebow/audio/ui/Focus.h>
+#include <cheebow/audio/ui/Modulation.h>
 #include <cheebow/audio/ui/Popups.h>
 #include <cheebow/audio/ui/Widgets.h>
 
@@ -78,6 +79,8 @@ private:
 // can move it in (normalised offsets from the stored value), a dot at the value sounding now, and a handle per route
 // at the end of its amount (the stored value + depth): dragging a handle up or down changes that route's amount
 // (series rule PS-002 R31; Shift = fine). The live dot is smaller and filled; handles are larger rings.
+// The ring, the handles, the live dot and the right-click hook are the series' shared parts (CheebowAudioKit
+// ui/Modulation.h and ValueSlider::onContextMenu, M4); the routes and their text are this product's.
 class ModelKnob final : public Knob, public juce::DragAndDropTarget
 {
 public:
@@ -109,19 +112,18 @@ public:
     bool isModDestination() const;
     bool dropHighlighted() const { return dropHover; }
     // The route whose handle is at `pos` (this knob's coordinates; the topmost one), or -1.
-    int handleAt (juce::Point<float> pos) const;
-    juce::Point<float> handlePoint (int route) const; // centre of a route's handle, this knob's coordinates
-    int activeHandle() const { return dragRoute >= 0 ? dragRoute : hoverRoute; }
+    int handleAt (juce::Point<float> pos) const { return handleLayer.handleAt (pos); }
+    juce::Point<float> handlePoint (int route) const { return handleLayer.handlePoint (route); } // this knob's coordinates
+    int activeHandle() const { return handleLayer.activeHandle(); }
     // Mouse on a handle (the handle layer calls these; tests too). dy: pixels moved down since the press.
-    void beginHandleDrag (int route);
-    void handleDragged (float dy, bool fine);
-    void endHandleDrag();
-    static constexpr float handlePixelsPerUnit = 200.0f; // 200 px up = +100 % (Shift: 1/5)
+    void beginHandleDrag (int route) { handleLayer.beginDrag (route); }
+    void handleDragged (float dy, bool fine) { handleLayer.dragTo (dy, fine); }
+    void endHandleDrag() { handleLayer.endDrag(); }
 
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
     void parentHierarchyChanged() override;
-    void mouseDown (const juce::MouseEvent&) override; // right-click on the dial (listened on the slider)
+    void mouseDown (const juce::MouseEvent&) override; // right-click beside the dial (the caption): the same menu
     bool isInterestedInDragSource (const SourceDetails&) override;
     void itemDragEnter (const SourceDetails&) override;
     void itemDragExit (const SourceDetails&) override;
@@ -129,26 +131,15 @@ public:
 
 private:
     void updateInteraction();
-    struct RingGeometry
-    {
-        juce::Point<float> centre;
-        float radius = 0.0f, start = 0.0f, end = 0.0f;
-        float angleAt (float proportion) const { return start + juce::jlimit (0.0f, 1.0f, proportion) * (end - start); }
-        juce::Point<float> pointAt (float proportion) const { return centre.getPointOnCircumference (radius, angleAt (proportion)); }
-    };
-    RingGeometry ringGeometry() const;
+    kit::ModRingGeometry ringGeometry() const;
     float storedProportion() const;
-    struct HandleLayer;
-    friend struct HandleLayer;
     Ctx& ctx;
     int code = -1;
     bool updating = false;
     ModHost* host = nullptr;
     Ring shownRing;
     bool dropHover = false;
-    int hoverRoute = -1, dragRoute = -1;
-    float dragDepth = 0.0f, dragLastDy = 0.0f; // the amount being dragged (unrounded), the last movement seen
-    std::unique_ptr<HandleLayer> handleLayer;
+    kit::ModHandleLayer handleLayer;
 };
 
 // Toggle attached to a host bool parameter.

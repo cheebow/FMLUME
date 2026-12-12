@@ -320,7 +320,7 @@ struct ModSourceBar::Chip final : public juce::Component, public juce::SettableT
         if (auto* container = juce::DragAndDropContainer::findParentDragContainerFor (this))
         {
             dragging = true;
-            container->startDragging (modSourceDragPrefix + juce::String ((int) source), this, juce::ScaledImage (createComponentSnapshot (getLocalBounds())));
+            container->startDragging (kit::modSourceDrag::description (modSourceDragPrefix, juce::String ((int) source)), this, juce::ScaledImage (createComponentSnapshot (getLocalBounds())));
         }
     }
     void mouseUp (const juce::MouseEvent&) override

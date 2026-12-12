@@ -60,14 +60,10 @@ private:
     RhythmTab rhythm;
     PerformanceTab performance;
     ModSourceBar chips;
-    std::vector<juce::uint32> movingAt; // per parameter code: when its live value last moved (0: never)
-    juce::uint32 seenBlocks = 0, blocksChangedAt = 0;
-    bool blocksSeen = false;
+    std::vector<kit::LiveDotHold> liveHolds; // per parameter code (the series' rule, PS-002 R20)
+    kit::LiveValueClock liveClock;
     std::vector<ModelKnob::Ring> ranges; // per parameter code: the routes' range (live value filled by the timer)
     int seenTab = -1;
-    struct Hint { juce::Component::SafePointer<kit::Knob> knob; bool valid; };
-    std::vector<Hint> hints;
-    int hintSource = -1;
-    juce::Component::SafePointer<kit::Knob> hovered;
+    kit::DropHintSet hints; // while a source chip is dragged: every knob, and why a drop there would add nothing
 };
 } // namespace ui

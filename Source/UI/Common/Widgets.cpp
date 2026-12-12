@@ -56,47 +56,22 @@ HostKnob::HostKnob (FmlumeAudioProcessor& p, const juce::String& paramId, const 
 }
 
 // --------------------------------------------------------------------------------- ModelKnob
-// Over the knob, catching the mouse only on a route's handle (elsewhere the slider gets it as before).
-struct ModelKnob::HandleLayer final : public juce::Component, public juce::TooltipClient
-{
-    explicit HandleLayer (ModelKnob& o) : owner (o)
-    {
-        setInterceptsMouseClicks (true, false);
-        setAlwaysOnTop (true);
-        setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
-    }
-    bool hitTest (int x, int y) override { return owner.handleAt (owner.getLocalPoint (this, juce::Point<float> ((float) x, (float) y))) >= 0; }
-    juce::String getTooltip() override
-    {
-        const int r = owner.activeHandle();
-        return r >= 0 && owner.host != nullptr ? owner.host->routeHandleText (owner, r) + "  (drag up / down to change; Shift = fine)" : juce::String();
-    }
-    void mouseMove (const juce::MouseEvent& e) override { setHover (owner.handleAt (e.getEventRelativeTo (&owner).position)); }
-    void mouseExit (const juce::MouseEvent&) override { setHover (-1); }
-    void mouseDown (const juce::MouseEvent& e) override
-    {
-        if (e.mods.isPopupMenu())
-        {
-            if (owner.isModDestination() && owner.slider.isEnabled()) owner.host->showKnobMenu (owner);
-            return;
-        }
-        owner.beginHandleDrag (owner.handleAt (e.getEventRelativeTo (&owner).position));
-    }
-    void mouseDrag (const juce::MouseEvent& e) override { owner.handleDragged ((float) e.getDistanceFromDragStartY(), e.mods.isShiftDown()); }
-    void mouseUp (const juce::MouseEvent&) override { owner.endHandleDrag(); }
-    void setHover (int r)
-    {
-        if (r == owner.hoverRoute) return;
-        owner.hoverRoute = r;
-        owner.repaint();
-    }
-    ModelKnob& owner;
-};
-
 ModelKnob::ModelKnob (Ctx& c, int paramCode, const juce::String& text) : Knob (text), ctx (c)
 {
-    handleLayer = std::make_unique<HandleLayer> (*this);
-    addChildComponent (*handleLayer);
+    addChildComponent (handleLayer);
+    handleLayer.callbacks.geometry = [this] { return ringGeometry(); };
+    handleLayer.callbacks.storedProportion = [this] { return storedProportion(); };
+    handleLayer.callbacks.enabled = [this] { return shownRing.shown && isModDestination() && slider.isEnabled(); };
+    handleLayer.callbacks.setAmount = [this] (int route, float depth) { if (host != nullptr) host->dragRouteDepth (*this, route, depth, false); };
+    handleLayer.callbacks.endDrag = [this] (int route, float depth) { if (host != nullptr) host->dragRouteDepth (*this, route, depth, true); };
+    handleLayer.callbacks.describe = [this] (int route) { return host != nullptr ? host->routeHandleText (*this, route) : juce::String(); };
+    handleLayer.callbacks.showMenu = [this] { if (isModDestination() && slider.isEnabled()) host->showKnobMenu (*this); };
+    // a destination knob under a ModHost has its own right-click menu (its first two items are the Kit's)
+    slider.onContextMenu = [this] (const juce::MouseEvent&) {
+        if (! isModDestination()) return false;
+        host->showKnobMenu (*this);
+        return true;
+    };
     // The slider works in the normalised 0..1 domain; text is shown in physical units.
     slider.setRange (0.0, 1.0, 0.0);
     slider.textFromValueFunction = [this] (double v) {
@@ -135,9 +110,9 @@ void ModHost::unregisterKnob (ModelKnob& k) { knobs.erase (std::remove (knobs.be
 
 int modSourceFromDrag (const juce::var& description)
 {
-    const juce::String s = description.toString();
-    if (! s.startsWith (modSourceDragPrefix)) return -1;
-    const int v = s.fromFirstOccurrenceOf (modSourceDragPrefix, false, false).getIntValue();
+    const auto key = kit::modSourceDrag::sourceKey (description, modSourceDragPrefix);
+    if (! key.has_value() || ! key->containsOnly ("0123456789")) return -1;
+    const int v = key->getIntValue();
     return v > 0 && v < (int) fmlume::ModSource::Count ? v : -1;
 }
 
@@ -155,58 +130,37 @@ void ModelKnob::parentHierarchyChanged()
     updateInteraction();
 }
 
-// A destination knob under a ModHost has its own right-click menu (the Kit's slider menu has no way to add items:
-// docs/DECISIONS.md D-081, a Kit gap for M4). Its first two items are the Kit's (reset, type a value).
-void ModelKnob::updateInteraction()
-{
-    if (isModDestination())
-    {
-        kit::Interaction rules;
-        rules.contextMenu = false;     // the Kit's slider swallows the right-click and does nothing ...
-        rules.rightClickDrags = false;
-        slider.interactionOverride = rules;
-        slider.addMouseListener (this, false); // ... and this knob shows the menu
-    }
-    else
-    {
-        slider.interactionOverride.reset();
-        slider.removeMouseListener (this);
-        if (shownRing.shown) setRing ({});
-    }
-}
-
 void ModelKnob::mouseDown (const juce::MouseEvent& e)
 {
     if (e.mods.isPopupMenu() && isModDestination() && slider.isEnabled()) host->showKnobMenu (*this);
+}
+
+void ModelKnob::updateInteraction()
+{
+    if (! isModDestination() && shownRing.shown) setRing ({});
 }
 
 void ModelKnob::setRing (const Ring& r)
 {
     if (r == shownRing) return;
     shownRing = r;
-    handleLayer->setVisible (dragRoute >= 0 || (isModDestination() && shownRing.shown && ! shownRing.handles.empty()));
-    if (hoverRoute >= 0 && handleAt (getMouseXYRelative().toFloat()) != hoverRoute) hoverRoute = -1;
+    std::vector<kit::ModHandle> handles;
+    if (isModDestination() && shownRing.shown)
+        for (const auto& h : shownRing.handles) handles.push_back ({ h.route, h.depth });
+    handleLayer.setHandles (std::move (handles));
     repaint();
 }
 
 void ModelKnob::resized()
 {
     Knob::resized();
-    handleLayer->setBounds (getLocalBounds());
+    handleLayer.setBounds (getLocalBounds());
 }
 
-ModelKnob::RingGeometry ModelKnob::ringGeometry() const
+kit::ModRingGeometry ModelKnob::ringGeometry() const
 {
     // just outside the knob's arc (the Kit's LookAndFeel draws the dial inside the slider's layout bounds)
-    const auto layout = slider.getLookAndFeel().getSliderLayout (const_cast<juce::Slider&> (static_cast<const juce::Slider&> (slider)));
-    const auto bounds = layout.sliderBounds.translated (slider.getX(), slider.getY()).toFloat().reduced (4.0f);
-    const auto rotary = slider.getRotaryParameters();
-    RingGeometry g;
-    g.centre = bounds.getCentre();
-    g.radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f + 2.6f;
-    g.start = rotary.startAngleRadians;
-    g.end = rotary.endAngleRadians;
-    return g;
+    return kit::ModRingGeometry::around (slider, slider.getPosition(), 2.6f);
 }
 
 float ModelKnob::storedProportion() const
@@ -215,96 +169,19 @@ float ModelKnob::storedProportion() const
     return (float) s.valueToProportionOfLength (s.getValue());
 }
 
-juce::Point<float> ModelKnob::handlePoint (int route) const
-{
-    for (const auto& h : shownRing.handles)
-        if (h.route == route) return ringGeometry().pointAt (storedProportion() + h.depth);
-    return {};
-}
-
-int ModelKnob::handleAt (juce::Point<float> pos) const
-{
-    if (! shownRing.shown || ! isModDestination() || ! slider.isEnabled()) return -1;
-    const auto geometry = ringGeometry();
-    const float position = storedProportion();
-    for (auto it = shownRing.handles.rbegin(); it != shownRing.handles.rend(); ++it) // the one drawn last is on top
-        if (geometry.pointAt (position + it->depth).getDistanceFrom (pos) <= 7.0f) return it->route;
-    return -1;
-}
-
-void ModelKnob::beginHandleDrag (int route)
-{
-    if (route < 0 || host == nullptr) return;
-    for (const auto& h : shownRing.handles)
-        if (h.route == route)
-        {
-            dragRoute = route;
-            dragDepth = h.depth;
-            dragLastDy = 0.0f;
-            repaint();
-            return;
-        }
-}
-
-void ModelKnob::handleDragged (float dy, bool fine)
-{
-    if (dragRoute < 0 || host == nullptr) return;
-    dragDepth = juce::jlimit (-1.0f, 1.0f, dragDepth - (dy - dragLastDy) / handlePixelsPerUnit * (fine ? 0.2f : 1.0f));
-    dragLastDy = dy;
-    host->dragRouteDepth (*this, dragRoute, std::round (dragDepth * 1000.0f) / 1000.0f, false); // 0.1 % steps
-}
-
-void ModelKnob::endHandleDrag()
-{
-    if (dragRoute < 0) return;
-    const int route = dragRoute;
-    dragRoute = -1;
-    if (host != nullptr) host->dragRouteDepth (*this, route, std::round (dragDepth * 1000.0f) / 1000.0f, true);
-    repaint();
-}
-
 void ModelKnob::paintOverChildren (juce::Graphics& g)
 {
     if (! shownRing.shown && ! dropHover) return;
     const auto geometry = ringGeometry();
-    const auto centre = geometry.centre;
-    const float radius = geometry.radius;
-    if (dropHover)
-    {
-        juce::Path whole;
-        whole.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, geometry.start, geometry.end, true);
-        g.setColour (col::accent.withAlpha (0.55f));
-        g.strokePath (whole, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    }
+    if (dropHover) kit::drawDropRing (g, geometry, col::accent.withAlpha (0.55f));
     if (! shownRing.shown) return;
     const auto position = storedProportion();
-    const float from = geometry.angleAt (position + shownRing.low), to = geometry.angleAt (position + shownRing.high);
-    juce::Path range;
-    range.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, from, juce::jmax (to, from + 0.02f), true);
-    g.setColour (col::accent);
-    g.strokePath (range, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    kit::drawModRange (g, geometry, position + shownRing.low, position + shownRing.high, col::accent, 2.2f);
     // each route's handle at the end of its amount: a ring that can be grabbed (filled while hovered or dragged)
-    if (isModDestination() && slider.isEnabled())
-        for (const auto& h : shownRing.handles)
-        {
-            const auto at = geometry.pointAt (position + h.depth);
-            const auto box = juce::Rectangle<float> (9.0f, 9.0f).withCentre (at);
-            g.setColour (col::bg);
-            g.fillEllipse (box);
-            g.setColour (h.route == activeHandle() ? col::text : col::accent);
-            if (h.route == activeHandle()) g.fillEllipse (box.reduced (1.5f));
-            g.drawEllipse (box, 1.6f);
-        }
+    handleLayer.paintHandles (g, col::accent, col::text, col::bg);
     // the value sounding now (stored value + macros + routes): a small filled dot with a rim of the background, not a
     // handle; only while the audio runs and something moves the value (PS-002 R20)
-    if (shownRing.liveShown)
-    {
-        const auto dot = juce::Rectangle<float> (4.4f, 4.4f).withCentre (geometry.pointAt (position + shownRing.live));
-        g.setColour (col::bg);
-        g.fillEllipse (dot.expanded (1.0f));
-        g.setColour (col::text);
-        g.fillEllipse (dot);
-    }
+    if (shownRing.liveShown) kit::drawLiveDot (g, geometry.pointAt (position + shownRing.live), col::text, col::bg);
 }
 
 bool ModelKnob::isInterestedInDragSource (const SourceDetails& details)

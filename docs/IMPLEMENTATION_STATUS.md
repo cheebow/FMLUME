@@ -6,7 +6,7 @@
 
 Voice のソース 4 つ（Voice Velocity / Voice Key Track / Voice LFO / Voice Mod Envelope）、音ごとの行き先、新しい音を読む Global の行き先、間接のループの防止、Voice Sources のページ（D-082）。ホストのパラメーター `preset.level` を末尾に追加（versionHint 2。D-083）。
 
-検証（Standard。最後の状態で 1 回。arm64 Release、自動コピー OFF、空の HOME・CFFIXED_USER_HOME・TMPDIR）: `FMLUMETests` 126 件・36,320 項目 失敗 0、`FMLUMEPluginTests` 49 件・3,224 項目 失敗 0、Factory 152 音色 × 2 通りが変更前（`ff34e9c`）とビット一致、PluginLab（Dev 版の識別子）9 シナリオ 96 ケース合格・プリセットの照合 5/5・0.1.2 の候補との比較 346 項目で違い 0、pluginval 強さ 5 合格、公開版 0.1.2 のソースの描画の道具で Voice のルートを含む音色を読む確認、負荷の比較（D-082 (8)）。未実施: x86_64、サニタイザー、Deep、CI、配布用ビルド、DAW での確認（M5 の前に行う）。
+検証（Standard。最後の状態で 1 回。arm64 Release、自動コピー OFF、空の HOME・CFFIXED_USER_HOME・TMPDIR）: `FMLUMETests` 126 件・36,320 項目 失敗 0、`FMLUMEPluginTests` 49 件・3,224 項目 失敗 0、Factory 152 音色 × 2 通りが変更前（`ff34e9c`）とビット一致、PluginLab（Dev 版の識別子）9 シナリオ 96 ケース合格・プリセットの照合 5/5・0.1.2 の候補との比較 346 項目で違い 0、pluginval 強さ 5 合格、公開版 0.1.2 のソースの描画の道具で Voice のルートを含む音色を読む確認、負荷の比較（D-082 (8)）。未実施: x86_64、サニタイザー、Deep、CI、配布用ビルド、DAW での確認（M6 の前に行う）。
 
 ## Mod Matrix の拡張（2026-12-12、D-081。枝 `feature/mod-matrix-m2`、未統合）
 

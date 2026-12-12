@@ -51,9 +51,10 @@ option(FMLUME_BUILD_UI_SNAPSHOT "Build the off-screen editor snapshot tool (deve
 # Distribution (-DFMLUME_DISTRIBUTION_BUILD=ON, scripts/package.sh): no local override (also not one left in
 # the cache), no disconnected FetchContent, the release identity and no auto-copy; after fetching, the
 # source must be the pinned SDK commit with nothing changed, added or missing (SDK-MANIFEST.json).
-set(FMLUME_KIT_SDK_VERSION "0.14.0")
-set(FMLUME_KIT_SDK_COMMIT "b7641a0e5bcbcd839fa970344f2ecb364b0e15f0")
-set(FMLUME_KIT_SOURCE_COMMIT "1563f91723ba794b161d359cb92977010eaa419a")
+# 0.15.0: not yet published (series modulation M4). Until it is, pass -DFMLUME_KIT_SDK_REPOSITORY=file://<a local copy>.
+set(FMLUME_KIT_SDK_VERSION "0.15.0")
+set(FMLUME_KIT_SDK_COMMIT "0642a0db2b1b9a78a37918df35990aec12d053e2")
+set(FMLUME_KIT_SOURCE_COMMIT "face9856698a1f4785089fb01388e489b3961316")
 # The public repository was renamed from CheebowAudioKit-SDK to CheebowAudioKit-Shared (2026-12-07); the old URL
 # redirects, history, tags and commit SHAs are the same. The name inside SDK-MANIFEST.json ("CheebowAudioKit-SDK",
 # checked below) identifies the manifest and was not renamed.

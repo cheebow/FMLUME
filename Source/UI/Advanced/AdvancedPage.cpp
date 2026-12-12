@@ -82,17 +82,9 @@ void AdvancedPage::updateRings (const Preset& p)
 
 void AdvancedPage::updateLive (juce::uint32 nowMs)
 {
-    if (nowMs == 0) nowMs = 1; // (0 means "never" below)
-    const auto blocks = ctx.proc.getLiveBlocks();
-    if (! blocksSeen || blocks != seenBlocks)
-    {
-        if (blocksSeen) blocksChangedAt = nowMs;
-        blocksSeen = true;
-        seenBlocks = blocks;
-    }
-    const bool running = blocksChangedAt != 0 && nowMs - blocksChangedAt < 500;
+    liveClock.observe (ctx.proc.getLiveBlocks(), nowMs);
     const bool noteSounds = ctx.proc.getActiveVoiceCount() > 0;
-    if (movingAt.size() != (size_t) pc::total) movingAt.assign ((size_t) pc::total, 0);
+    if (liveHolds.size() != (size_t) pc::total) liveHolds.assign ((size_t) pc::total, {});
     // the value sounding now: what the audio thread wrote at the end of its last block
     for (auto* k : modKnobs())
     {
@@ -102,9 +94,7 @@ void AdvancedPage::updateLive (juce::uint32 nowMs)
         if (r.shown)
         {
             r.live = (float) juce::roundToInt (ctx.proc.getLiveDelta (code) * 500.0f) / 500.0f; // steady dot: 0.2 % steps
-            auto& moved = movingAt[(size_t) code];
-            if (running && (noteSounds || std::abs (r.live) >= 0.002f)) moved = nowMs;
-            r.liveShown = running && moved != 0 && nowMs - moved < 300;
+            r.liveShown = liveHolds[(size_t) code].update (liveClock, kit::LiveDotHold::isMoving (noteSounds, r.live));
         }
         k->setRing (r);
     }
@@ -130,67 +120,60 @@ void collectKnobs (juce::Component& c, std::vector<kit::Knob*>& out)
 
 void AdvancedPage::updateDragHints (int source)
 {
-    if (source <= 0) source = -1;
-    if (source != hintSource)
+    const auto key = source > 0 ? juce::String (source) : juce::String();
+    if (key != hints.source())
     {
-        hintSource = source;
-        hints.clear();
-        hovered = nullptr;
-        if (source > 0)
+        if (key.isEmpty()) hints.clear();
+        else
         {
             const Preset p = ctx.snapshot();
             std::vector<kit::Knob*> knobs;
             collectKnobs (tabs, knobs);
+            std::vector<kit::DropHintSet::Target> targets;
             for (auto* k : knobs)
             {
                 auto* mk = dynamic_cast<ModelKnob*> (k);
-                hints.push_back ({ k, mk != nullptr && mk->isModDestination() && mk->isEnabled()
-                                          && modui::dropProblem (p, (ModSource) source, mk->getCode()).isEmpty() });
+                auto problem = mk != nullptr && mk->getCode() >= 0 ? modui::dropProblem (p, (ModSource) source, mk->getCode())
+                                                                    : juce::String ("this knob is not a modulation destination");
+                if (problem.isEmpty() && (! mk->isModDestination() || ! mk->isEnabled())) problem = "this knob is not in use in this sound";
+                targets.push_back ({ k, problem });
             }
+            hints.set (key, std::move (targets));
         }
         repaint();
     }
-    if (source <= 0) return;
+    if (key.isEmpty()) return;
     // the knob under the mouse: say what a drop there would do
-    kit::Knob* over = nullptr;
-    for (auto* c = getComponentAt (getMouseXYRelative()); c != nullptr && c != this && over == nullptr; c = c->getParentComponent())
-        over = dynamic_cast<kit::Knob*> (c);
-    if (over == hovered.getComponent()) return;
-    hovered = over;
+    if (! hints.updateHovered (*this, getMouseXYRelative())) return;
+    auto* over = dynamic_cast<kit::Knob*> (hints.hovered());
     if (over == nullptr) return;
     const auto s = (ModSource) source;
     auto* mk = dynamic_cast<ModelKnob*> (over);
     const auto name = mk != nullptr && mk->getCode() >= 0 ? utf8 (paramDisplayName (mk->getCode())) : over->getCaption();
-    const auto problem = mk != nullptr && mk->getCode() >= 0 ? modui::dropProblem (ctx.snapshot(), s, mk->getCode())
-                                                              : juce::String ("this knob is not a modulation destination");
+    const auto problem = hints.problemFor (*over).value_or (juce::String());
     if (problem.isEmpty()) ctx.say ("Drop: " + modui::sourceName (s) + " > " + name + " " + modui::depthText (modui::kNewRouteDepth));
     else ctx.say ("Cannot drop " + modui::sourceName (s) + " on " + name + ": " + problem);
 }
 
 int AdvancedPage::dragHintFor (const juce::Component& knob) const
 {
-    for (const auto& h : hints)
-        if (h.knob.getComponent() == &knob) return h.valid ? 1 : 2;
+    switch (hints.hintFor (knob))
+    {
+        case kit::DropHint::accepts: return 1;
+        case kit::DropHint::refuses: return 2;
+        case kit::DropHint::none: break;
+    }
     return 0;
 }
 
 void AdvancedPage::paintOverChildren (juce::Graphics& g)
 {
-    for (const auto& h : hints)
+    for (const auto& t : hints.targets())
     {
-        auto* k = h.knob.getComponent();
+        auto* k = dynamic_cast<kit::Knob*> (t.component.getComponent());
         if (k == nullptr || ! k->isShowing()) continue;
-        const auto r = getLocalArea (k, k->slider.getBounds()).toFloat().reduced (2.0f);
-        if (h.valid)
-        {
-            g.setColour (col::accent.withAlpha (0.6f));
-            g.drawRoundedRectangle (r, 8.0f, 1.2f);
-        }
-        else
-        {
-            g.setColour (col::bg.withAlpha (0.6f)); // dimmed: a drop here adds nothing
-            g.fillRoundedRectangle (r, 8.0f);
-        }
+        // dimmed: a drop here adds nothing (the status line says why while the mouse is over it)
+        kit::drawDropHint (g, getLocalArea (k, k->slider.getBounds()).toFloat().reduced (2.0f), hints.hintFor (*k), col::accent, col::bg);
     }
 }
 
