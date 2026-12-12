@@ -13,6 +13,9 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void refresh (const fmlume::Preset&);
+    // Brings the knob of a Mod Matrix destination on this page into view (the list of a source's routes, D-090):
+    // selects the operator, or the connection, and closes the expanded routing if it hides the knob. Screen only.
+    void showDestination (int code);
 
 private:
     void select (int op);

@@ -445,6 +445,14 @@ ModulationTab::ModulationTab (Ctx& c)
 
 ModulationTab::~ModulationTab() = default;
 
+void ModulationTab::showMacro (int index)
+{
+    selectedMacro = juce::jlimit (0, kNumMacros - 1, index);
+    macroSelect.setSelectedItemIndex (selectedMacro, juce::dontSendNotification);
+    showPage (macrosPage);
+    refresh (ctx.snapshot());
+}
+
 void ModulationTab::showPage (int page)
 {
     page = juce::jlimit (0, kNumPages - 1, page);

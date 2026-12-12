@@ -11,6 +11,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void refresh (const fmlume::Preset&);
+    void showDestination (int code); // selects the effect that has this parameter (screen only; D-090)
     void mouseMove (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;

@@ -21,6 +21,7 @@ AdvancedPage::AdvancedPage (Ctx& c) : ctx (c), operators (c), modulation (c), fx
     // a click selects the source (the focus); a right-click lists the destinations (a click, before the focus)
     chips.onChipClicked = [this] (ModSource s, juce::Component&) { selectSource (s); };
     chips.onAllClicked = [this] { releaseFocus(); };
+    chips.onChipRoutes = [this] (ModSource s, juce::Component& chip) { showSourceRoutes (s, chip); };
     chips.onChipMenu = [this] (ModSource s, juce::Component& chip) {
         kit::showMenu (modui::destinationMenu (ctx.snapshot(), s), chip, [this, s] (int result) { applySourceMenu (s, result); },
                        juce::PopupMenu::Options().withTargetComponent (&chip));
@@ -68,6 +69,7 @@ void AdvancedPage::visibilityChanged()
     {
         stopTimer();
         popup.close(); // the routes are edited on this page only
+        jump.stop();
     }
 }
 
@@ -106,7 +108,9 @@ void AdvancedPage::refresh (const Preset& p)
 void AdvancedPage::updateRings (const Preset& p)
 {
     for (int c = 0; c < pc::total; ++c) ranges[(size_t) c] = isModTarget (c) ? modui::ringRange (p, c, modFocus()) : ModelKnob::Ring {};
-    popup.refresh(); // an open list of routes follows the model
+    // an open list of routes follows the model. Not from inside one of its own Amount edits: rebuilding the rows
+    // there would delete the slider that is still reporting its value (it is read again right after the edit)
+    if (! popupEditing) popup.refresh();
     timerCallback();
 }
 
@@ -309,24 +313,30 @@ juce::String AdvancedPage::routeHandleText (const ModelKnob& knob, int route)
          + modui::depthText (m.depth);
 }
 
-void AdvancedPage::dragRouteDepth (ModelKnob& knob, int route, float depth, bool finished) { setRouteDepth (knob.getCode(), route, depth, finished); }
-
-void AdvancedPage::setRouteDepth (int code, int route, float depth, bool finished)
+void AdvancedPage::dragRouteDepth (ModelKnob& knob, int route, float depth, bool finished)
 {
-    if (code < 0 || route < 0 || route >= kNumModRoutes) return;
+    const int code = knob.getCode();
+    if (code < 0) return;
+    setRouteDepth ([code] (const ModSlot& m) { return m.target == code; }, route, depth, finished);
+}
+
+void AdvancedPage::setRouteDepth (const Belongs& belongs, int route, float depth, bool finished)
+{
+    if (route < 0 || route >= kNumModRoutes) return;
     depth = juce::jlimit (-1.0f, 1.0f, depth);
     bool same = true;
     ctx.edit ([&] (Preset& p) {
         auto& m = p.data.sound.matrix[(size_t) route];
-        if (m.target != code) return; // the route changed under the mouse
+        if (modui::routeIsEmpty (m) || ! belongs (m)) return; // the route changed under the mouse
         same = false;
         m.depth = depth;
     });
     if (same) return;
     updateRings (ctx.snapshot());
     const auto p = ctx.snapshot();
-    ctx.say ("Route " + juce::String (route + 1) + ": " + modui::sourceName (p.data.sound.matrix[(size_t) route].source) + " > " + utf8 (paramDisplayName (code)) + " "
-             + modui::depthText (p.data.sound.matrix[(size_t) route].depth));
+    const auto& now = p.data.sound.matrix[(size_t) route];
+    ctx.say ("Route " + juce::String (route + 1) + ": " + modui::sourceName (now.source) + " > "
+             + (now.target >= 0 ? utf8 (routeTargetName (now.target)) : juce::String ("(no destination)")) + " " + modui::depthText (now.depth));
     if (finished && ctx.refreshAll) ctx.refreshAll(); // the Matrix and the chips show the new amount
 }
 
@@ -339,41 +349,218 @@ void AdvancedPage::showRouteInMatrix (int route)
     if (ctx.refreshAll) ctx.refreshAll();
 }
 
-kit::ModRoutePopup::Callbacks AdvancedPage::routePopupCallbacks (int code)
+namespace
+{
+juce::Colour sourceTone (ModSource s)
+{
+    const auto group = modui::sourceGroup (s);
+    return group == modui::SourceGroup::voice ? col::good : group == modui::SourceGroup::macro ? col::violet : col::accent;
+}
+
+// visible up to `root` (the page may not be on the desktop: tests, a picture)
+bool shownWithin (const juce::Component& c, const juce::Component& root)
+{
+    for (auto* p = &c; p != nullptr; p = p->getParentComponent())
+    {
+        if (! p->isVisible()) return false;
+        if (p == &root) return ! c.getBounds().isEmpty();
+    }
+    return false;
+}
+
+ModelKnob* findKnobIn (juce::Component& root, int code)
+{
+    if (auto* k = dynamic_cast<ModelKnob*> (&root); k != nullptr && k->getCode() == code) return k;
+    for (auto* child : root.getChildren())
+        if (auto* k = findKnobIn (*child, code)) return k;
+    return nullptr;
+}
+} // namespace
+
+AdvancedPage::Place AdvancedPage::placeOf (const Preset& p, int code) const
+{
+    Place place;
+    place.text = "Matrix only";
+    if (code < 0) { place.text = "No destination yet"; return place; }
+    if (pc::isMacroDest (code))
+    {
+        // a macro has no knob on the Advanced view: its page shows what it controls and the routes that move it
+        place.tab = filterModTab;
+        place.page = ModulationTab::macrosPage;
+        place.text = "Filter & Mod > Macros";
+        place.hasKnob = true;
+        return place;
+    }
+    const bool available = modui::targetAvailable (p, code);
+    if (pc::isOp (code))
+    {
+        place.tab = operatorsTab;
+        place.text = "Operators > OP " + juce::String (code / kOpFieldCount + 1);
+        place.hasKnob = available;
+    }
+    else if (pc::isEdge (code))
+    {
+        place.tab = operatorsTab;
+        place.text = "Operators > connection " + juce::String ((code - pc::edgeBase) / kNumOps + 1) + " > " + juce::String ((code - pc::edgeBase) % kNumOps + 1);
+        place.hasKnob = available;
+    }
+    else if (pc::isFx (code))
+    {
+        const int type = (code - pc::fxBase) / kFxParams, param = (code - pc::fxBase) % kFxParams;
+        place.tab = fxTab;
+        place.text = "FX > " + modui::fxName (type);
+        // the delay's sync and division have their own controls, not a knob
+        place.hasKnob = available && ! (type == (int) FxType::Delay && (param == 1 || param == 2));
+    }
+    else
+    {
+        // knobs with a fixed parameter: Filter & Mod > Sources, Rhythm, Performance
+        auto& self = const_cast<AdvancedPage&> (*this);
+        if (findKnobIn (self.modulation, code) != nullptr) { place.tab = filterModTab; place.page = ModulationTab::sourcesPage; place.text = "Filter & Mod > Sources"; }
+        else if (findKnobIn (self.rhythm, code) != nullptr) { place.tab = rhythmTab; place.text = "Rhythm"; }
+        else if (findKnobIn (self.performance, code) != nullptr) { place.tab = performanceTab; place.text = "Performance"; }
+        place.hasKnob = place.tab >= 0 && available;
+    }
+    if (! place.hasKnob)
+    {
+        // nothing to show the route on: an operator that is off, a connection the routing does not have
+        if (pc::isOp (code) && ! available) place.text = "OP " + juce::String (code / kOpFieldCount + 1) + " is off: Matrix only";
+        else if (pc::isEdge (code) && ! available) place.text = "Not in this routing: Matrix only";
+        else place.text = "No knob: Matrix only";
+    }
+    return place;
+}
+
+ModelKnob* AdvancedPage::shownKnob (int code)
+{
+    juce::Component* page = tabs.getCurrentContentComponent();
+    auto* k = page != nullptr ? findKnobIn (*page, code) : nullptr;
+    return k != nullptr && shownWithin (*k, *this) ? k : nullptr;
+}
+
+bool AdvancedPage::closeRoutePopup()
+{
+    if (! popup.isOpen()) return false;
+    popup.close();
+    return true;
+}
+
+bool AdvancedPage::goToDestination (int route)
+{
+    if (route < 0 || route >= kNumModRoutes) return false;
+    popup.close();
+    const Preset p = ctx.snapshot();
+    const auto m = p.data.sound.matrix[(size_t) route];
+    const auto place = placeOf (p, m.target);
+    if (modui::routeIsEmpty (m) || ! place.hasKnob) { showRouteInMatrix (route); return false; }
+    // screen only: the tab, the page, the operator / connection / effect that is shown. The selected source stays.
+    tabs.setCurrentTabIndex (place.tab);
+    juce::Component* target = nullptr;
+    if (pc::isMacroDest (m.target))
+    {
+        modulation.showMacro (m.target - pc::macroDestBase);
+        target = &modulation.macroSelector();
+    }
+    else
+    {
+        if (place.tab == filterModTab) modulation.showPage (place.page);
+        else if (place.tab == operatorsTab) operators.showDestination (m.target);
+        else if (place.tab == fxTab) fx.showDestination (m.target);
+        if (ctx.refreshAll) ctx.refreshAll();
+        target = shownKnob (m.target);
+    }
+    if (target == nullptr || ! shownWithin (*target, *this))
+    {
+        // the knob is not on screen in this state of the page (for example the routing is too small for it)
+        showRouteInMatrix (route);
+        ctx.say (utf8 (routeTargetName (m.target)) + " has no knob on screen now: route " + juce::String (route + 1) + " is shown in the Matrix.");
+        return false;
+    }
+    if (ctx.refreshAll) ctx.refreshAll();
+    jump.flash (*target, sourceTone (m.source));
+    ctx.say ("Route " + juce::String (route + 1) + ": " + modui::sourceName (m.source) + " > " + utf8 (routeTargetName (m.target)) + " " + modui::depthText (m.depth)
+             + " (" + place.text + ").");
+    return true;
+}
+
+kit::ModRoutePopup::Callbacks AdvancedPage::routeCallbacks (Belongs belongs, bool destinations)
 {
     kit::ModRoutePopup::Callbacks c;
-    // every route into this knob: also those switched off or doing nothing now, whatever source is selected
-    c.rows = [this, code] {
+    // every route of the knob, or of the source: also those switched off or doing nothing now, whatever source is
+    // selected and whatever page is shown
+    c.rows = [this, belongs, destinations] {
         std::vector<kit::ModRouteRow> rows;
         const Preset p = ctx.snapshot();
         for (int j = 0; j < kNumModRoutes; ++j)
         {
             const auto& m = p.data.sound.matrix[(size_t) j];
-            if (m.target != code || modui::routeIsEmpty (m)) continue;
-            const auto group = modui::sourceGroup (m.source);
-            rows.push_back ({ j, modui::sourceName (m.source), m.depth, m.enabled, true, modui::routeReadsBipolar (m),
-                              group == modui::SourceGroup::voice ? col::good : group == modui::SourceGroup::macro ? col::violet : col::accent });
+            if (modui::routeIsEmpty (m) || ! belongs (m)) continue;
+            const bool reads = modui::routeReadsBipolar (m);
+            kit::ModRouteRow row { j, {}, m.depth, m.enabled, true, reads, sourceTone (m.source) };
+            // Auto / Uni / Bi: the button shows the setting; for Auto the tip says how the source is read
+            row.polarityText = m.polarity == RoutePolarity::Auto ? "Auto" : (m.polarity == RoutePolarity::Unipolar ? "Uni" : "Bi");
+            row.polarityTip = juce::String ("Polarity: ") + (m.polarity == RoutePolarity::Auto ? "Auto, the source's own way (" : (m.polarity == RoutePolarity::Unipolar ? "Unipolar (" : "Bipolar ("))
+                              + (reads ? "it swings both ways" : "it moves one way") + "). Click: " + (m.polarity == RoutePolarity::Auto ? "Unipolar" : (m.polarity == RoutePolarity::Unipolar ? "Bipolar" : "Auto")) + ".";
+            if (destinations)
+            {
+                const auto place = placeOf (p, m.target);
+                row.source = m.target >= 0 ? utf8 (routeTargetName (m.target)) : juce::String ("(no destination)");
+                row.detail = place.text + (modui::routeRunsPerVoice (m) ? "  -  each note" : "");
+                row.canGoTo = place.hasKnob;
+            }
+            else
+                row.source = modui::sourceName (m.source);
+            rows.push_back (row);
         }
         return rows;
     };
     // Every action names its route (the slot number, which does not move when another route is removed) and is
-    // dropped if that slot no longer leads to this knob.
-    const auto change = [this, code] (int route, const std::function<void (ModSlot&)>& fn) {
+    // dropped if that slot no longer belongs to this knob / this source.
+    const auto change = [this, belongs] (int route, const std::function<void (ModSlot&)>& fn) {
         if (route < 0 || route >= kNumModRoutes) return;
         ctx.edit ([&] (Preset& p) {
             auto& m = p.data.sound.matrix[(size_t) route];
-            if (m.target == code && ! modui::routeIsEmpty (m)) fn (m);
+            if (! modui::routeIsEmpty (m) && belongs (m)) fn (m);
         });
         if (ctx.refreshAll) ctx.refreshAll();
     };
-    c.setAmount = [this, code] (int route, float depth) { setRouteDepth (code, route, depth, false); };
-    c.endAmount = [this, code] (int route, float depth) { setRouteDepth (code, route, depth, true); if (ctx.refreshAll) ctx.refreshAll(); };
-    // Uni / Bi here set the polarity outright; Auto (the source's own) stays available in the Matrix and the knob menu
+    // the rows are read again after the edit has returned, never while a row's slider is still in its callback
+    const auto amount = [this, belongs] (int route, float depth, bool finished) {
+        {
+            const juce::ScopedValueSetter<bool> busy (popupEditing, true);
+            setRouteDepth (belongs, route, depth, finished);
+            if (finished && ctx.refreshAll) ctx.refreshAll();
+        }
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<AdvancedPage> (this)] { if (safe != nullptr) safe->popup.refresh(); });
+    };
+    c.setAmount = [amount] (int route, float depth) { amount (route, depth, false); };
+    c.endAmount = [amount] (int route, float depth) { amount (route, depth, true); };
+    // the rows carry the three-way polarity (Auto, Uni, Bi), as the Matrix and the knob menu do
+    c.cyclePolarity = [change] (int route) {
+        change (route, [] (ModSlot& m) { m.polarity = m.polarity == RoutePolarity::Auto ? RoutePolarity::Unipolar : (m.polarity == RoutePolarity::Unipolar ? RoutePolarity::Bipolar : RoutePolarity::Auto); });
+    };
     c.setBipolar = [change] (int route, bool bipolar) { change (route, [bipolar] (ModSlot& m) { m.polarity = bipolar ? RoutePolarity::Bipolar : RoutePolarity::Unipolar; }); };
     c.setOn = [change] (int route, bool on) { change (route, [on] (ModSlot& m) { m.enabled = on; }); };
     c.remove = [change] (int route) { change (route, [] (ModSlot& m) { m = ModSlot {}; }); };
     c.showInMatrix = [this] (int route) { showRouteInMatrix (route); };
+    if (destinations) c.goTo = [this] (int route) { goToDestination (route); };
     return c;
+}
+
+kit::ModRoutePopup::Callbacks AdvancedPage::routePopupCallbacks (int code)
+{
+    return routeCallbacks ([code] (const ModSlot& m) { return m.target == code; }, false);
+}
+
+kit::ModRoutePopup::Callbacks AdvancedPage::sourcePopupCallbacks (ModSource source)
+{
+    return routeCallbacks ([source] (const ModSlot& m) { return m.source == source; }, true);
+}
+
+void AdvancedPage::showSourceRoutes (ModSource source, juce::Component& chip)
+{
+    if (source == ModSource::None) return;
+    popup.show (*this, getLocalArea (&chip, chip.getLocalBounds()), modui::sourceName (source) + " goes to", sourcePopupCallbacks (source));
 }
 
 void AdvancedPage::showKnobRoutes (ModelKnob& knob)

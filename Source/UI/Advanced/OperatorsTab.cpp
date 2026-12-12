@@ -343,6 +343,24 @@ void OperatorsTab::showTemplates()
     juce::CallOutBox::launchAsynchronously (std::move (gallery), parent->getLocalArea (&templates, templates.getLocalBounds()), parent);
 }
 
+void OperatorsTab::showDestination (int code)
+{
+    if (pc::isEdge (code))
+    {
+        graph.selectedEdgeFrom = (code - pc::edgeBase) / kNumOps;
+        graph.selectedEdgeTo = (code - pc::edgeBase) % kNumOps;
+    }
+    else if (pc::isOp (code))
+    {
+        ctx.selectedOp = juce::jlimit (0, kNumOps - 1, code / kOpFieldCount);
+        graph.selectedEdgeFrom = graph.selectedEdgeTo = -1;
+        // while the routing is expanded only four knobs of the operator are shown
+        const int field = code % kOpFieldCount;
+        if (expanded && field != kOpRatio && field != kOpFixedHz && field != kOpLevel && field != kOpCarrierGain && field != kOpFeedback) { setExpanded (false); return; }
+    }
+    refresh (ctx.snapshot());
+}
+
 void OperatorsTab::select (int op)
 {
     ctx.selectedOp = juce::jlimit (0, kNumOps - 1, op);

@@ -363,6 +363,40 @@ struct SnapshotApp final : public juce::JUCEApplication
                 editor->aboutLauncher().close();
                 pump();
             }
+            // The routes of a source (D-090): the counts on the chips, the list a count opens (with a destination
+            // that has no knob), and the mark on the knob right after "Go to" from another tab.
+            processor->withModel ([] (PatchController& pc) {
+                return pc.edit ([] (Preset& p) {
+                    auto& m = p.data.sound.matrix[10]; // LFO 2 into an operator that is off: no knob to go to
+                    m = ModSlot {}; m.source = ModSource::LFO2; m.target = (int16_t) pc::op (5, kOpLevel); m.depth = 0.25f; m.enabled = true;
+                });
+            });
+            for (const int w : { 960, 1200 })
+            {
+                ed->setSize (w, w == 1200 ? 800 : 660);
+                const juce::String suffix = w == 1200 ? "" : "_min";
+                auto& bar = adv.sourceBar();
+                int lfo2 = 0;
+                for (int i = 0; i < bar.numChips(); ++i)
+                    if (bar.chipSource (i) == ModSource::LFO2) lfo2 = i;
+                adv.tabs.setCurrentTabIndex (ui::AdvancedPage::operatorsTab);
+                pump(); adv.tickLive(); pump();
+                save (*ed, dir.getChildFile ("src_chips" + suffix + ".png"));
+                save (editor->getHeader(), dir.getChildFile ("header" + suffix + ".png"));
+                save (bar, dir.getChildFile ("src_chips_bar" + suffix + ".png"));
+                adv.tabs.setCurrentTabIndex (ui::AdvancedPage::filterModTab);
+                adv.modulationTab().showPage (ui::ModulationTab::sourcesPage);
+                pump(); adv.tickLive(); pump();
+                bar.clickChipCount (lfo2);
+                pump();
+                save (*ed, dir.getChildFile ("src_list" + suffix + ".png"));
+                if (auto* list = adv.routePopup().get())
+                    if (auto* go = list->goButton (0)) go->onClick(); // LFO 2 > Op 1 Level, on the Operators tab
+                pump(); adv.tickLive();
+                save (*ed, dir.getChildFile ("src_jump" + suffix + ".png"));
+                adv.jumpHighlight().stop();
+                pump();
+            }
             ed.reset();
             processor.reset();
             quit();

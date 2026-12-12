@@ -25,6 +25,9 @@ public:
     std::function<void()> onPageChanged;
     juce::TextButton& pageButton (int i) { return pageButtons[i]; }
     ModMatrixView& matrix() { return matrixView; }
+    // The Macros page with macro `index` chosen (a route into a macro is shown there; D-090). Screen only.
+    void showMacro (int index);
+    juce::Component& macroSelector() { return macroSelect; }
     static constexpr int kPageBarHeight = 28;
 
 private:

@@ -124,6 +124,14 @@ void FxTab::resized()
     }
 }
 
+void FxTab::showDestination (int code)
+{
+    if (! pc::isFx (code)) return;
+    select ((code - pc::fxBase) / kFxParams);
+    resized();
+    refresh (ctx.snapshot());
+}
+
 void FxTab::select (int type)
 {
     selected = type;

@@ -29,6 +29,7 @@ ModelKnob::Ring ringRange (const fmlume::Preset&, int code, const kit::ModFocus&
 // Whether route m reads its source both ways (its polarity, or the source's own when Auto).
 bool routeReadsBipolar (const fmlume::ModSlot&);
 juce::String sourceName (fmlume::ModSource);
+juce::String fxName (int type); // "Chorus"
 juce::String shortSourceName (fmlume::ModSource);
 // Global / Voice (D-082): "Voice" when the route runs for each note, "Global" otherwise; and a short line that
 // says so ("each note by itself", "the newest note", "the same for every note").
@@ -48,6 +49,8 @@ juce::PopupMenu destinationMenu (const fmlume::Preset&, fmlume::ModSource); // t
 // The source chips. Drag one onto a knob to add a route. Click one to select that source (the source focus, PS-002
 // R32): the knobs it moves stand out and the handles on the rings are its routes only; ALL at the left, the same chip
 // again or Escape show every source again. Right-click one for a list of destinations (a click, before the focus).
+// A chip whose source has routes shows how many (every route from it, also switched off, on whatever page; D-090);
+// a click on that count lists them (the destinations, with Amount, Polarity, On, remove, and a way to each knob).
 class ModSourceBar final : public juce::Component
 {
 public:
@@ -60,6 +63,7 @@ public:
     void tickLive();
     std::function<void (fmlume::ModSource, juce::Component&)> onChipClicked; // select / release the source
     std::function<void (fmlume::ModSource, juce::Component&)> onChipMenu;    // right-click: the destinations
+    std::function<void (fmlume::ModSource, juce::Component&)> onChipRoutes;  // a click on the count: its routes
     std::function<void()> onAllClicked;
     // The selected source (None: all), for drawing. The page owns the focus.
     void setFocus (fmlume::ModSource selected);
@@ -67,6 +71,9 @@ public:
     juce::Component& allChip();
     // A click as the mouse does it (tests): left = select, right = the destinations.
     void clickChip (int i, bool rightButton = false);
+    void clickChipCount (int i);             // the count badge, as a click there does it
+    int chipRouteCount (int i) const;        // the number on the chip (0: no badge)
+    juce::Rectangle<int> chipCountArea (int i) const; // where a click counts as the badge (the chip's coordinates)
     static constexpr int kHeight = 38; // a caption for each group (Global, Voice, Macros) over the chips
     int numChips() const { return (int) chips.size(); }
     juce::Component& chip (int i);

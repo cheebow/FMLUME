@@ -125,6 +125,7 @@ int addRoute (Preset& p, ModSource s, int code, float depth)
     return j;
 }
 
+juce::String fxName (int type) { return type >= 0 && type < kNumFx ? kFxNames[type] : ""; }
 juce::String sourceName (ModSource s) { return s == ModSource::None ? "(none)" : labels::modSource[(size_t) s]; }
 
 juce::String shortSourceName (ModSource s)
@@ -315,6 +316,23 @@ struct ModSourceBar::Chip final : public juce::Component, public juce::SettableT
         setTooltip (modui::sourceTip (s) + " Click: show and edit only this source's routes. Drag onto a knob to modulate it. Right-click: a list of destinations.");
         setMouseCursor (juce::MouseCursor::DraggingHandCursor);
     }
+    // the count badge: the whole chip, as the Kit places it (its hit area is larger than the badge)
+    bool overCount (juce::Point<int> pos) const { return source != ModSource::None && kit::modChipBadge::hit (getLocalBounds(), count, pos); }
+    juce::String getTooltip() override
+    {
+        if (count > 0 && overCount (getMouseXYRelative()))
+            return modui::sourceName (source) + ": " + juce::String (count) + (count == 1 ? " route" : " routes") + ". Click the number to list and edit them.";
+        return SettableTooltipClient::getTooltip();
+    }
+    void mouseMove (const juce::MouseEvent& e) override { setCountHover (overCount (e.getPosition())); }
+    void mouseExit (const juce::MouseEvent&) override { setCountHover (false); }
+    void setCountHover (bool over)
+    {
+        if (over == countHover) return;
+        countHover = over;
+        setMouseCursor (over ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::DraggingHandCursor);
+        repaint();
+    }
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (1.5f, 3.0f);
@@ -348,9 +366,19 @@ struct ModSourceBar::Chip final : public juce::Component, public juce::SettableT
         g.fillRect (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, live)));
         g.setColour (col::text);
         g.setFont (font (11.5f, true));
-        g.drawText (modui::shortSourceName (source), r.withTrimmedBottom (4.0f), juce::Justification::centred, false);
+        // the name keeps clear of the count badge (top right); on a narrow chip it is squeezed a little, not cut
+        const auto badge = kit::modChipBadge::bounds (getLocalBounds(), count);
+        auto name = r.withTrimmedBottom (4.0f);
+        if (! badge.isEmpty()) name = name.withTrimmedLeft (2.0f).withRight (badge.getX() - 1.0f);
+        g.drawFittedText (modui::shortSourceName (source), name.toNearestInt(), juce::Justification::centred, 1, 0.7f);
+        kit::modChipBadge::paint (g, getLocalBounds(), count, tone, kit::themeOf (*this), countHover, countPressed);
     }
-    void mouseDown (const juce::MouseEvent& e) override { menuClick = e.mods.isPopupMenu(); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        menuClick = e.mods.isPopupMenu();
+        countPressed = ! menuClick && overCount (e.getPosition());
+        if (countPressed) repaint();
+    }
     void mouseDrag (const juce::MouseEvent& e) override
     {
         if (source == ModSource::None || menuClick || dragging || e.getDistanceFromDragStart() < 4) return;
@@ -362,7 +390,16 @@ struct ModSourceBar::Chip final : public juce::Component, public juce::SettableT
     }
     void mouseUp (const juce::MouseEvent& e) override
     {
-        if (! std::exchange (dragging, false) && e.mouseWasClicked()) clicked (menuClick);
+        const bool onCount = std::exchange (countPressed, false);
+        if (onCount) repaint();
+        if (std::exchange (dragging, false) || ! e.mouseWasClicked()) return;
+        // pressed and released on the count, without moving: the routes of this source. Moved: the drag, as before
+        if (onCount && kit::modChipBadge::isClick (e) && overCount (e.getPosition())) countClicked();
+        else clicked (menuClick);
+    }
+    void countClicked()
+    {
+        if (count > 0 && owner.onChipRoutes) owner.onChipRoutes (source, *this);
     }
     void clicked (bool rightButton)
     {
@@ -373,7 +410,8 @@ struct ModSourceBar::Chip final : public juce::Component, public juce::SettableT
     ModSourceBar& owner;
     ModSource source;
     float live = 0.0f;
-    bool used = false, dragging = false, menuClick = false;
+    int count = 0; // routes from this source: every one that is set, also switched off (the badge)
+    bool used = false, dragging = false, menuClick = false, countHover = false, countPressed = false;
 };
 
 ModSourceBar::ModSourceBar (Ctx& c) : ctx (c)
@@ -410,6 +448,9 @@ void ModSourceBar::setFocus (ModSource s)
 }
 
 void ModSourceBar::clickChip (int i, bool rightButton) { chips[(size_t) i]->clicked (rightButton); }
+void ModSourceBar::clickChipCount (int i) { chips[(size_t) i]->countClicked(); }
+int ModSourceBar::chipRouteCount (int i) const { return chips[(size_t) i]->count; }
+juce::Rectangle<int> ModSourceBar::chipCountArea (int i) const { return kit::modChipBadge::hitArea (chips[(size_t) i]->getLocalBounds(), chips[(size_t) i]->count); }
 
 ModSourceBar::~ModSourceBar() = default;
 juce::Component& ModSourceBar::chip (int i) { return *chips[(size_t) i]; }
@@ -460,8 +501,13 @@ void ModSourceBar::refresh (const Preset& p)
     for (auto& chip : chips)
     {
         bool used = false;
-        for (const auto& m : p.data.sound.matrix) used = used || (m.enabled && m.source == chip->source && m.target >= 0);
-        if (used != chip->used) { chip->used = used; chip->repaint(); }
+        int count = 0;
+        for (const auto& m : p.data.sound.matrix)
+        {
+            used = used || (m.enabled && m.source == chip->source && m.target >= 0);
+            if (m.source == chip->source && ! modui::routeIsEmpty (m)) ++count;
+        }
+        if (used != chip->used || count != chip->count) { chip->used = used; chip->count = count; chip->repaint(); }
     }
 }
 

@@ -119,7 +119,9 @@ void FmlumeAudioProcessorEditor::showAbout (ui::kit::FetchFunction fetch)
 
 bool FmlumeAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 {
-    return key == juce::KeyPress::escapeKey && showingAdvanced && ! showingBrowser && advanced.releaseFocus();
+    // Escape: an open list of routes first, then the source focus (every other key is the host's)
+    if (key != juce::KeyPress::escapeKey || ! showingAdvanced || showingBrowser) return false;
+    return advanced.closeRoutePopup() || advanced.releaseFocus();
 }
 
 void FmlumeAudioProcessorEditor::showPage (bool adv)

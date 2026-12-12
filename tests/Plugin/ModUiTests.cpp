@@ -791,7 +791,9 @@ FM_TEST ("modui", "Route list: the count badge opens every route of the knob; ea
     if (popup == nullptr || popup->numRows() != 3) return;
     CHECK (popup->routeOfRow (0) == 1 && popup->routeOfRow (1) == 4 && popup->routeOfRow (2) == 7);
     CHECK (adv.getLocalBounds().contains (popup->cardBounds())); // inside the page: nothing scrolls
-    CHECK (popup->onButton (1)->getButtonText() == "Off" && popup->polarityButton (0)->getButtonText() == "Bi" && popup->polarityButton (2)->getButtonText() == "Uni");
+    CHECK (popup->onButton (1)->getButtonText() == "Off" && popup->polarityButton (0)->getButtonText() == "Auto" && popup->polarityButton (2)->getButtonText() == "Auto");
+    CHECK (popup->polarityButton (0)->getTooltip().contains ("both ways") && popup->polarityButton (2)->getTooltip().contains ("one way")); // what Auto does here
+    CHECK (popup->goButton (0) == nullptr || ! popup->goButton (0)->isVisible()); // a knob's own list: nowhere to go
 
     // the second row (the second LFO 1 > Cutoff): only that route
     popup->amountSlider (1)->setValue (-35.0, juce::sendNotificationSync);
@@ -807,7 +809,21 @@ FM_TEST ("modui", "Route list: the count badge opens every route of the knob; ea
     popup = adv.routePopup().get();
     popup->polarityButton (2)->onClick();
     pump();
-    CHECK (matrixOf()[4].enabled && matrixOf()[7].polarity == RoutePolarity::Bipolar && matrixOf()[1].polarity == RoutePolarity::Auto && matrixOf()[1].enabled);
+    CHECK (matrixOf()[4].enabled && matrixOf()[7].polarity == RoutePolarity::Unipolar && matrixOf()[1].polarity == RoutePolarity::Auto && matrixOf()[1].enabled);
+    // Auto > Uni > Bi > Auto, on that route only
+    popup = adv.routePopup().get();
+    CHECK (popup->polarityButton (2)->getButtonText() == "Uni");
+    popup->polarityButton (2)->onClick();
+    pump();
+    popup = adv.routePopup().get();
+    CHECK (matrixOf()[7].polarity == RoutePolarity::Bipolar && popup->polarityButton (2)->getButtonText() == "Bi");
+    popup->polarityButton (2)->onClick();
+    pump();
+    popup = adv.routePopup().get();
+    CHECK (matrixOf()[7].polarity == RoutePolarity::Auto && popup->polarityButton (2)->getButtonText() == "Auto" && matrixOf()[1].polarity == RoutePolarity::Auto);
+    popup->polarityButton (2)->onClick();
+    pump();
+    popup = adv.routePopup().get();
 
     // remove the first row: the other routes keep their numbers, and the next edit goes to the right one
     popup = adv.routePopup().get();
@@ -924,4 +940,484 @@ FM_TEST ("modui", "About: the logo opens it inside the editor; version and build
     pump();
     e.processor.getStateInformation (stateAfter);
     CHECK (stateBefore == stateAfter);
+}
+
+// ---- The routes of a source: the count on its chip and the list it opens (D-090) ------------------------------------
+namespace
+{
+void setRoute (Preset& p, int j, ModSource src, int target, float depth, bool on = true, RoutePolarity pol = RoutePolarity::Auto)
+{
+    auto& m = p.data.sound.matrix[(size_t) j];
+    m = ModSlot {};
+    m.source = src; m.target = (int16_t) target; m.depth = depth; m.enabled = on; m.polarity = pol;
+}
+
+int chipOf (ui::AdvancedPage& adv, ModSource s)
+{
+    for (int i = 0; i < adv.sourceBar().numChips(); ++i)
+        if (adv.sourceBar().chipSource (i) == s) return i;
+    return -1;
+}
+
+juce::MouseEvent chipEvent (juce::Component& chip, juce::Point<int> pos, juce::Point<int> downPos, bool moved)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), pos.toFloat(), juce::ModifierKeys::leftButtonModifier,
+                             juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation, juce::MouseInputSource::defaultRotation,
+                             juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY, &chip, &chip, now, downPos.toFloat(), now, 1, moved);
+}
+
+bool sameMatrix (const Preset& a, const Preset& b)
+{
+    for (int j = 0; j < kNumModRoutes; ++j)
+    {
+        const auto& x = a.data.sound.matrix[(size_t) j];
+        const auto& y = b.data.sound.matrix[(size_t) j];
+        if (x.source != y.source || x.target != y.target || x.depth != y.depth || x.enabled != y.enabled || x.polarity != y.polarity || x.curve != y.curve) return false;
+    }
+    return true;
+}
+
+// the sound of the routes used below: one source into many destinations, many sources into one, the same pair twice,
+// a route that is off, a destination without a knob, destinations on other tabs, a voice route
+void sourceListSound (Preset& p)
+{
+    clearRoutes (p);
+    p.data.fx.proc[(size_t) FxType::Chorus].enabled = true;
+    setRoute (p, 0, ModSource::LFO1, pc::filterCutoff, 0.3f);
+    setRoute (p, 2, ModSource::LFO1, pc::op (2, kOpLevel), -0.2f, true, RoutePolarity::Unipolar);
+    setRoute (p, 3, ModSource::LFO1, pc::fx (FxType::Chorus, 1), 0.4f, false);          // off, on another tab
+    setRoute (p, 5, ModSource::LFO1, pc::filterCutoff, 0.1f, true, RoutePolarity::Bipolar); // the same pair again
+    setRoute (p, 6, ModSource::LFO1, pc::macroDest (2), 0.25f);
+    p.data.sound.engine.operators[5].enabled = false;
+    setRoute (p, 8, ModSource::LFO1, pc::op (5, kOpLevel), 0.2f);                         // an operator that is off: no knob, Matrix only
+    setRoute (p, 9, ModSource::Velocity, pc::filterCutoff, 0.5f);
+    setRoute (p, 10, ModSource::ModWheel, pc::filterCutoff, -0.4f, false);
+    setRoute (p, 12, ModSource::VoiceLFO, pc::op (1, kOpLevel), 0.3f);
+}
+} // namespace
+
+FM_TEST ("modui", "Source chips: the count of a source's routes (also off ones, on any page), none at zero; the count and the name fit at every size")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    auto& bar = adv.sourceBar();
+    e.edit ([] (Preset& p) { clearRoutes (p); });
+    e.show (ui::AdvancedPage::operatorsTab);
+    adv.refresh (e.preset());
+    for (int i = 0; i < bar.numChips(); ++i) CHECK (bar.chipRouteCount (i) == 0 && bar.chipCountArea (i).isEmpty());
+
+    e.edit (sourceListSound);
+    adv.refresh (e.preset());
+    const int lfo1 = chipOf (adv, ModSource::LFO1), vel = chipOf (adv, ModSource::Velocity), wheel = chipOf (adv, ModSource::ModWheel);
+    const int vlfo = chipOf (adv, ModSource::VoiceLFO), lfo2 = chipOf (adv, ModSource::LFO2), macro3 = chipOf (adv, ModSource::Macro3);
+    CHECK (lfo1 >= 0 && vel >= 0 && wheel >= 0 && vlfo >= 0 && lfo2 >= 0 && macro3 >= 0);
+    if (lfo1 < 0 || vel < 0 || wheel < 0 || vlfo < 0 || lfo2 < 0 || macro3 < 0) return;
+    CHECK (bar.chipRouteCount (lfo1) == 6);  // every one: off, on other tabs, without a knob, the same pair twice
+    CHECK (bar.chipRouteCount (vel) == 1 && bar.chipRouteCount (wheel) == 1 && bar.chipRouteCount (vlfo) == 1);
+    CHECK (bar.chipRouteCount (lfo2) == 0 && bar.chipRouteCount (macro3) == 0); // a destination is not a source
+    // the same numbers on every page that shows the chips
+    e.show (ui::AdvancedPage::fxTab);
+    adv.refresh (e.preset());
+    CHECK (bar.chipRouteCount (lfo1) == 6 && bar.chipRouteCount (vel) == 1);
+
+    // many routes: the number still fits in the chip, at the smallest, the default and a large window
+    e.edit ([] (Preset& p) {
+        for (int j = 0; j < kNumModRoutes; ++j) setRoute (p, j, ModSource::Macro8, pc::filterCutoff, 0.01f * (float) (j + 1), j % 2 == 0);
+    });
+    const int macro8 = chipOf (adv, ModSource::Macro8);
+    for (const auto size : { juce::Point<int> (960, 660), juce::Point<int> (1200, 800), juce::Point<int> (1920, 1240) })
+    {
+        e.ed->setSize (size.x, size.y);
+        pump();
+        adv.refresh (e.preset());
+        CHECK (bar.chipRouteCount (macro8) == kNumModRoutes);
+        auto& chip = bar.chip (macro8);
+        const auto area = bar.chipCountArea (macro8);
+        const auto badge = ui::kit::modChipBadge::bounds (chip.getLocalBounds(), kNumModRoutes);
+        CHECK (! area.isEmpty() && chip.getLocalBounds().contains (area) && area.getWidth() <= chip.getWidth() / 2 + 1);
+        CHECK (! badge.isEmpty() && chip.getLocalBounds().toFloat().contains (badge));
+        CHECK (bar.getLocalBounds().contains (chip.getBounds()));
+        juce::Image image (juce::Image::ARGB, e.ed->getWidth(), e.ed->getHeight(), true);
+        juce::Graphics g (image);
+        e.ed->paintEntireComponent (g, true);
+    }
+}
+
+FM_TEST ("modui", "Source chips: the body selects, the count lists the routes, a press on the count that moves drags; right-click and Escape as before")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    auto& bar = adv.sourceBar();
+    e.edit (sourceListSound);
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::sourcesPage);
+    adv.refresh (e.preset());
+    const int lfo1 = chipOf (adv, ModSource::LFO1), lfo2 = chipOf (adv, ModSource::LFO2);
+    auto& chip = bar.chip (lfo1);
+    const auto before = e.preset();
+    const auto onCount = bar.chipCountArea (lfo1).getCentre();
+    const juce::Point<int> onBody (6, chip.getHeight() / 2);
+    CHECK (! bar.chipCountArea (lfo1).contains (onBody));
+
+    // the body: the focus, and again to release it; no list
+    chip.mouseDown (chipEvent (chip, onBody, onBody, false));
+    chip.mouseUp (chipEvent (chip, onBody, onBody, false));
+    CHECK (adv.focusedSource() == ModSource::LFO1 && ! adv.routePopup().isOpen());
+    chip.mouseDown (chipEvent (chip, onBody, onBody, false));
+    chip.mouseUp (chipEvent (chip, onBody, onBody, false));
+    CHECK (adv.focusedSource() == ModSource::None && ! adv.routePopup().isOpen());
+
+    // the count: the list, and the focus stays as it was
+    chip.mouseDown (chipEvent (chip, onCount, onCount, false));
+    chip.mouseUp (chipEvent (chip, onCount, onCount, false));
+    CHECK (adv.routePopup().isOpen() && adv.focusedSource() == ModSource::None);
+    CHECK (sameMatrix (before, e.preset()));
+    adv.routePopup().close();
+
+    // pressed on the count and moved: not a click (the drag belongs to the chip); nothing opens, nothing is selected
+    chip.mouseDown (chipEvent (chip, onCount, onCount, false));
+    chip.mouseUp (chipEvent (chip, onCount + juce::Point<int> (0, -30), onCount, true));
+    CHECK (! adv.routePopup().isOpen() && adv.focusedSource() == ModSource::None);
+    // pressed on the count, released on the body without a drag: neither
+    chip.mouseDown (chipEvent (chip, onCount, onCount, false));
+    chip.mouseUp (chipEvent (chip, onBody, onCount, false));
+    CHECK (! adv.routePopup().isOpen());
+
+    // a chip without routes has no count: the same place is the body
+    auto& empty = bar.chip (lfo2);
+    const juce::Point<int> right (empty.getWidth() - 5, 6);
+    empty.mouseDown (chipEvent (empty, right, right, false));
+    empty.mouseUp (chipEvent (empty, right, right, false));
+    CHECK (adv.focusedSource() == ModSource::LFO2 && ! adv.routePopup().isOpen());
+    bar.clickChipCount (lfo2);
+    CHECK (! adv.routePopup().isOpen());
+
+    // the existing ways stay: a drop adds a route, right-click is the menu's (no focus change, no list)
+    CHECK (adv.canDropSource (pc::filterRes, ModSource::LFO2));
+    adv.dropSource (pc::filterRes, ModSource::LFO2);
+    adv.refresh (e.preset());
+    CHECK (bar.chipRouteCount (lfo2) == 1);
+
+    // Escape: the list first, then the focus
+    bar.clickChipCount (lfo1);
+    CHECK (adv.routePopup().isOpen() && adv.focusedSource() == ModSource::LFO2);
+    CHECK (e.ed->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK (! adv.routePopup().isOpen() && adv.focusedSource() == ModSource::LFO2);
+    CHECK (e.ed->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK (adv.focusedSource() == ModSource::None);
+    CHECK (! e.ed->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK (! e.ed->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)));
+}
+
+FM_TEST ("modui", "Source route list: every destination of the source with its place; each row edits its own route; Polarity goes Auto, Uni, Bi and back")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    auto& bar = adv.sourceBar();
+    e.edit (sourceListSound);
+    e.show (ui::AdvancedPage::operatorsTab);
+    adv.refresh (e.preset());
+    const auto matrixOf = [&e] { return e.preset().data.sound.matrix; };
+    const int lfo1 = chipOf (adv, ModSource::LFO1);
+
+    // one route: a list of one row
+    bar.clickChipCount (chipOf (adv, ModSource::VoiceLFO));
+    auto* popup = adv.routePopup().get();
+    CHECK (popup != nullptr && popup->numRows() == 1 && popup->routeOfRow (0) == 12);
+    if (popup != nullptr) CHECK (popup->detailOfRow (0).contains ("Operators > OP 2") && popup->detailOfRow (0).contains ("each note")); // a voice route
+
+    bar.clickChipCount (lfo1);
+    popup = adv.routePopup().get();
+    CHECK (popup != nullptr && popup->numRows() == 6);
+    if (popup == nullptr || popup->numRows() != 6) return;
+    const int routes[] = { 0, 2, 3, 5, 6, 8 };
+    for (int r = 0; r < 6; ++r) CHECK (popup->routeOfRow (r) == routes[r]);
+    CHECK (popup->detailOfRow (0) == "Filter & Mod > Sources" && popup->detailOfRow (1) == "Operators > OP 3" && popup->detailOfRow (2) == "FX > Chorus");
+    CHECK (popup->detailOfRow (4) == "Filter & Mod > Macros" && popup->detailOfRow (5).contains ("Matrix only"));
+    for (int r = 0; r < 5; ++r) CHECK (popup->goButton (r) != nullptr && popup->goButton (r)->isEnabled());
+    CHECK (popup->goButton (5) == nullptr || ! popup->goButton (5)->isEnabled() || ! popup->goButton (5)->isVisible()); // no knob: only the Matrix
+    CHECK (popup->matrixButton (5) != nullptr);
+    CHECK (popup->onButton (2)->getButtonText() == "Off");
+    CHECK (popup->polarityButton (0)->getButtonText() == "Auto" && popup->polarityButton (1)->getButtonText() == "Uni" && popup->polarityButton (3)->getButtonText() == "Bi");
+    CHECK (popup->polarityButton (0)->getTooltip().contains ("Auto") && popup->polarityButton (0)->getTooltip().contains ("both ways"));
+    CHECK (adv.getLocalBounds().contains (popup->cardBounds()));
+
+    // Amount: the second Cutoff route only (the same source and destination as row 0)
+    popup->amountSlider (3)->setValue (-45.0, juce::sendNotificationSync);
+    CHECK (std::fabs (matrixOf()[5].depth + 0.45f) < 1e-6f && std::fabs (matrixOf()[0].depth - 0.3f) < 1e-6f);
+    CHECK (std::fabs (matrixOf()[9].depth - 0.5f) < 1e-6f); // another source into the same knob
+    CHECK (e.processor.withModel ([] (PatchController& c) { return c.isModelDirty(); }));
+
+    // Polarity: Auto > Uni > Bi > Auto
+    const RoutePolarity cycle[] = { RoutePolarity::Unipolar, RoutePolarity::Bipolar, RoutePolarity::Auto };
+    const char* const texts[] = { "Uni", "Bi", "Auto" };
+    for (int step = 0; step < 3; ++step)
+    {
+        popup = adv.routePopup().get();
+        popup->polarityButton (0)->onClick();
+        pump();
+        popup = adv.routePopup().get();
+        CHECK (popup != nullptr && matrixOf()[0].polarity == cycle[step] && popup->polarityButton (0)->getButtonText() == texts[step]);
+        CHECK (matrixOf()[5].polarity == RoutePolarity::Bipolar && matrixOf()[2].polarity == RoutePolarity::Unipolar);
+    }
+
+    // On / Off
+    popup = adv.routePopup().get();
+    popup->onButton (2)->onClick();
+    pump();
+    CHECK (matrixOf()[3].enabled && matrixOf()[0].enabled && ! matrixOf()[10].enabled);
+    popup = adv.routePopup().get();
+    popup->onButton (0)->onClick();
+    pump();
+    CHECK (! matrixOf()[0].enabled && matrixOf()[5].enabled);
+    CHECK (bar.chipRouteCount (lfo1) == 6); // off is still counted
+
+    // remove one of the pair: the other stays, with its number; the count follows
+    popup = adv.routePopup().get();
+    popup->removeButton (0)->onClick();
+    pump();
+    popup = adv.routePopup().get();
+    CHECK (ui::modui::routeIsEmpty (matrixOf()[0]) && matrixOf()[5].source == ModSource::LFO1 && matrixOf()[5].target == pc::filterCutoff);
+    CHECK (popup != nullptr && popup->numRows() == 5 && popup->routeOfRow (0) == 2 && popup->routeOfRow (2) == 5);
+    CHECK (bar.chipRouteCount (lfo1) == 5);
+    CHECK (matrixOf()[9].source == ModSource::Velocity && matrixOf()[12].source == ModSource::VoiceLFO);
+
+    // a route that now belongs to another source: the row is gone, and a late action on it does nothing
+    const auto callbacks = adv.sourcePopupCallbacks (ModSource::LFO1);
+    e.edit ([] (Preset& p) { p.data.sound.matrix[2].source = ModSource::LFO2; });
+    adv.refresh (e.preset());
+    const auto held = e.preset();
+    callbacks.setAmount (2, 0.9f);
+    callbacks.cyclePolarity (2);
+    callbacks.setOn (2, false);
+    callbacks.remove (2);
+    callbacks.remove (0); // empty now
+    callbacks.remove (99);
+    CHECK (sameMatrix (held, e.preset()));
+    popup = adv.routePopup().get();
+    CHECK (popup != nullptr && popup->numRows() == 4);
+
+    // the last routes go: the list closes itself, the chip loses its count
+    for (int guard = 0; guard < 8 && adv.routePopup().isOpen(); ++guard)
+    {
+        adv.routePopup().get()->removeButton (0)->onClick();
+        pump();
+    }
+    CHECK (! adv.routePopup().isOpen() && bar.chipRouteCount (lfo1) == 0);
+    CHECK (matrixOf()[9].source == ModSource::Velocity && matrixOf()[2].source == ModSource::LFO2);
+}
+
+FM_TEST ("modui", "Source route list: the same routes as the knob's list and the Matrix (many sources into one knob); safe when the sound changes under it")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    auto& bar = adv.sourceBar();
+    e.edit (sourceListSound);
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::sourcesPage);
+    adv.refresh (e.preset());
+    const auto matrixOf = [&e] { return e.preset().data.sound.matrix; };
+
+    // the knob's list: four routes from three sources; the source's list shows the two of them that are its own
+    auto* cutoff = findKnob (adv, pc::filterCutoff);
+    if (cutoff == nullptr) { CHECK (false); return; }
+    adv.showKnobRoutes (*cutoff);
+    auto* popup = adv.routePopup().get();
+    CHECK (popup != nullptr && popup->numRows() == 4);
+    if (popup == nullptr) return;
+    popup->amountSlider (0)->setValue (60.0, juce::sendNotificationSync);
+    bar.clickChipCount (chipOf (adv, ModSource::LFO1));
+    popup = adv.routePopup().get();
+    CHECK (popup != nullptr && popup->numRows() == 6 && std::fabs (popup->amountSlider (0)->getValue() - 60.0) < 1e-4);
+    if (popup == nullptr) return;
+    popup->amountSlider (0)->setValue (-10.0, juce::sendNotificationSync);
+    CHECK (std::fabs (matrixOf()[0].depth + 0.1f) < 1e-6f);
+    adv.showKnobRoutes (*cutoff);
+    popup = adv.routePopup().get();
+    CHECK (popup != nullptr && std::fabs (popup->amountSlider (0)->getValue() + 10.0) < 1e-4);
+
+    // "Matrix": closes and shows that route in the Matrix
+    bar.clickChipCount (chipOf (adv, ModSource::LFO1));
+    popup = adv.routePopup().get();
+    if (popup == nullptr) { CHECK (false); return; }
+    popup->matrixButton (5)->onClick();
+    pump();
+    CHECK (! adv.routePopup().isOpen() && adv.tabs.getCurrentTabIndex() == ui::AdvancedPage::filterModTab && adv.modulationTab().page() == ui::ModulationTab::matrixPage);
+
+    // the sound is replaced while the list is open (a preset, a project): the list shows the new routes or closes
+    e.show (ui::AdvancedPage::operatorsTab);
+    adv.refresh (e.preset());
+    bar.clickChipCount (chipOf (adv, ModSource::LFO1));
+    CHECK (adv.routePopup().isOpen());
+    juce::MemoryBlock withRoutes;
+    e.processor.getStateInformation (withRoutes);
+    Preset other = e.preset();
+    clearRoutes (other);
+    setRoute (other, 4, ModSource::LFO1, pc::filterRes, 0.2f);
+    e.processor.withModel ([&] (PatchController& c) { c.loadPreset (other); return 0; });
+    adv.refresh (e.preset());
+    pump();
+    popup = adv.routePopup().get();
+    CHECK (popup != nullptr && popup->numRows() == 1 && popup->routeOfRow (0) == 4);
+    Preset none = e.preset();
+    clearRoutes (none);
+    e.processor.withModel ([&] (PatchController& c) { c.loadPreset (none); return 0; });
+    adv.refresh (e.preset());
+    pump();
+    CHECK (! adv.routePopup().isOpen());
+    CHECK (bar.chipRouteCount (chipOf (adv, ModSource::LFO1)) == 0);
+
+    // the saved state has neither the focus nor the list: the same bytes with them and without
+    e.processor.setStateInformation (withRoutes.getData(), (int) withRoutes.getSize());
+    pump();
+    adv.refresh (e.preset());
+    juce::MemoryBlock plain, shown;
+    e.processor.getStateInformation (plain);
+    adv.selectSource (ModSource::LFO1);
+    bar.clickChipCount (chipOf (adv, ModSource::LFO1));
+    CHECK (adv.routePopup().isOpen());
+    e.processor.getStateInformation (shown);
+    CHECK (plain == shown);
+    // restoring a state with the list open is safe, and the editor made afterwards starts with neither
+    e.processor.setStateInformation (plain.getData(), (int) plain.getSize());
+    pump();
+    adv.refresh (e.preset());
+    CHECK (bar.chipRouteCount (chipOf (adv, ModSource::LFO1)) == 6);
+    Editor second;
+    if (second.ed != nullptr)
+    {
+        second.processor.setStateInformation (shown.getData(), (int) shown.getSize());
+        pump();
+        CHECK (second.adv().focusedSource() == ModSource::None && ! second.adv().routePopup().isOpen());
+    }
+    // leaving the page closes it
+    e.ed->getHeader().viewSwitch.button (0).triggerClick(); // SIMPLE
+    pump();
+    CHECK (! adv.routePopup().isOpen());
+}
+
+FM_TEST ("modui", "Source route list: Go to opens the destination's page and marks its knob for a moment; no value changes and the focus stays")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    auto& bar = adv.sourceBar();
+    e.edit (sourceListSound);
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::sourcesPage);
+    adv.refresh (e.preset());
+    const int lfo1 = chipOf (adv, ModSource::LFO1);
+    adv.selectSource (ModSource::LFO1);
+    juce::MemoryBlock before;
+    e.processor.getStateInformation (before);
+    const bool dirtyBefore = e.processor.withModel ([] (PatchController& c) { return c.isModelDirty(); });
+    const auto unchanged = [&] {
+        juce::MemoryBlock now;
+        e.processor.getStateInformation (now);
+        return now == before && dirtyBefore == e.processor.withModel ([] (PatchController& c) { return c.isModelDirty(); });
+    };
+    const auto go = [&] (int row) {
+        bar.clickChipCount (lfo1);
+        auto* popup = adv.routePopup().get();
+        if (popup == nullptr || popup->goButton (row) == nullptr) { CHECK (false); return; }
+        popup->goButton (row)->onClick();
+        pump();
+    };
+
+    // another tab, another operator than the one shown: Operators, OP 3, its Level knob
+    go (1);
+    CHECK (! adv.routePopup().isOpen() && adv.tabs.getCurrentTabIndex() == ui::AdvancedPage::operatorsTab);
+    auto* target = adv.jumpHighlight().target();
+    auto* knob = dynamic_cast<ui::ModelKnob*> (target);
+    CHECK (adv.jumpHighlight().isActive() && knob != nullptr && knob->getCode() == pc::op (2, kOpLevel) && knob->isVisible() && ! knob->getBounds().isEmpty());
+    CHECK (adv.focusedSource() == ModSource::LFO1); // the focus stays
+    CHECK (unchanged());
+    // the mark is inside the editor and goes away by itself
+    if (auto* overlay = adv.jumpHighlight().overlayForTests())
+    {
+        CHECK (overlay->isVisible() && ! overlay->getBounds().isEmpty());
+        CHECK (e.ed->getLocalBounds().contains (e.ed->getLocalArea (overlay, overlay->getLocalBounds())));
+    }
+    else CHECK (false);
+    adv.jumpHighlight().advanceForTests (ui::kit::ModJumpHighlight::durationMs / 2);
+    CHECK (adv.jumpHighlight().isActive());
+    adv.jumpHighlight().advanceForTests (ui::kit::ModJumpHighlight::durationMs);
+    CHECK (! adv.jumpHighlight().isActive() && adv.jumpHighlight().overlayForTests() == nullptr);
+
+    // the FX tab, an effect that is not the one shown
+    go (2);
+    knob = dynamic_cast<ui::ModelKnob*> (adv.jumpHighlight().target());
+    CHECK (adv.tabs.getCurrentTabIndex() == ui::AdvancedPage::fxTab && knob != nullptr && knob->getCode() == pc::fx (FxType::Chorus, 1) && knob->isVisible() && ! knob->getBounds().isEmpty());
+    CHECK (unchanged() && adv.focusedSource() == ModSource::LFO1);
+
+    // a knob on a page of Filter & Mod
+    go (0);
+    knob = dynamic_cast<ui::ModelKnob*> (adv.jumpHighlight().target());
+    CHECK (adv.tabs.getCurrentTabIndex() == ui::AdvancedPage::filterModTab && adv.modulationTab().page() == ui::ModulationTab::sourcesPage);
+    CHECK (knob != nullptr && knob->getCode() == pc::filterCutoff && unchanged());
+
+    // a macro: its page, with that macro chosen
+    go (4);
+    CHECK (adv.tabs.getCurrentTabIndex() == ui::AdvancedPage::filterModTab && adv.modulationTab().page() == ui::ModulationTab::macrosPage);
+    CHECK (adv.jumpHighlight().isActive() && adv.jumpHighlight().target() == &adv.modulationTab().macroSelector());
+    CHECK (dynamic_cast<juce::ComboBox&> (adv.modulationTab().macroSelector()).getSelectedItemIndex() == 2 && unchanged());
+
+    // a new jump replaces the mark; leaving the Advanced view removes it
+    go (1);
+    CHECK (adv.jumpHighlight().isActive());
+    e.ed->getHeader().viewSwitch.button (0).triggerClick(); // SIMPLE
+    pump();
+    CHECK (! adv.jumpHighlight().isActive());
+    e.ed->getHeader().viewSwitch.button (1).triggerClick();
+    pump();
+
+    // no knob for the destination: the Matrix instead, with nothing marked
+    CHECK (! adv.goToDestination (8));
+    CHECK (adv.tabs.getCurrentTabIndex() == ui::AdvancedPage::filterModTab && adv.modulationTab().page() == ui::ModulationTab::matrixPage && ! adv.jumpHighlight().isActive());
+    CHECK (! adv.goToDestination (1) && ! adv.goToDestination (-1) && ! adv.goToDestination (99)); // an empty route, no route
+    CHECK (unchanged());
+
+    // an operator that is switched off has no knob to show: "Matrix only" in the list; a connection that is not there too
+    const auto place = adv.placeOf (e.preset(), pc::op (5, kOpLevel));
+    CHECK (! place.hasKnob && place.text.contains ("Matrix only"));
+    CHECK (place.text.contains ("OP 6"));
+    CHECK (adv.placeOf (e.preset(), pc::op (2, kOpLevel)).hasKnob && adv.placeOf (e.preset(), pc::filterCutoff).hasKnob && ! adv.placeOf (e.preset(), -1).hasKnob);
+}
+
+FM_TEST ("modui", "Source route list: inside the editor at the smallest, the default and a large window, from the first and the last chip")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    auto& bar = adv.sourceBar();
+    e.edit ([] (Preset& p) {
+        clearRoutes (p);
+        for (int j = 0; j < 8; ++j) setRoute (p, j, ModSource::LFO1, j % 2 == 0 ? pc::filterCutoff : pc::op (j % kNumOps, kOpLevel), 0.1f * (float) (j + 1));
+        for (int j = 8; j < kNumModRoutes; ++j) setRoute (p, j, ModSource::Macro8, pc::fx (FxType::Chorus, 1), 0.05f * (float) (j - 7), j % 2 == 0);
+    });
+    for (const auto size : { juce::Point<int> (960, 660), juce::Point<int> (1200, 800), juce::Point<int> (1920, 1240) })
+    {
+        e.ed->setSize (size.x, size.y);
+        for (const int tab : { (int) ui::AdvancedPage::operatorsTab, (int) ui::AdvancedPage::fxTab })
+        {
+            e.show (tab);
+            adv.refresh (e.preset());
+            for (const auto source : { ModSource::LFO1, ModSource::Macro8 })
+            {
+                bar.clickChipCount (chipOf (adv, source));
+                auto* popup = adv.routePopup().get();
+                CHECK (popup != nullptr && popup->numRows() == 8);
+                if (popup == nullptr) continue;
+                CHECK (adv.getLocalBounds().contains (popup->cardBounds()));
+                CHECK (e.ed->getLocalBounds().contains (e.ed->getLocalArea (popup, popup->cardBounds())));
+                CHECK (! hasViewport (*popup));
+                juce::Image image (juce::Image::ARGB, e.ed->getWidth(), e.ed->getHeight(), true);
+                juce::Graphics g (image);
+                e.ed->paintEntireComponent (g, true);
+                adv.routePopup().close();
+            }
+        }
+    }
 }
