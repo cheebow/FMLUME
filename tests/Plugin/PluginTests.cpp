@@ -1148,12 +1148,14 @@ FM_TEST ("uikeys", "MIDI notes light the on-screen keys (chords, repeats, channe
     if (ed == nullptr) return;
     auto& keys = ed->getKeyboardState();
     auto& display = p->getKeyboardDisplay();
+    // the keys the editor's timer would show the notes on: none while the editor is closed (its keys are gone)
+    juce::MidiKeyboardState* shownKeys = &keys;
     const auto play = [&] (std::initializer_list<juce::MidiMessage> messages, double seconds = 0.05) {
         juce::MidiBuffer m;
         int t = 0;
         for (const auto& message : messages) m.addEvent (message, t++);
         const double level = run (*p, seconds, &m);
-        display.show (keys);
+        if (shownKeys != nullptr) display.show (*shownKeys);
         return level;
     };
     const auto anyLit = [&] { for (int c = 1; c <= 16; ++c) for (int n = 0; n < 128; ++n) if (keys.isNoteOn (c, n)) return true; return false; };
@@ -1243,12 +1245,14 @@ FM_TEST ("uikeys", "MIDI notes light the on-screen keys (chords, repeats, channe
     // closing the editor clears the lit keys; notes that arrive while it is closed are not queued for the next one
     play ({ juce::MidiMessage::noteOn (1, 48, (juce::uint8) 90) });
     CHECK (keys.isNoteOn (1, 48));
+    shownKeys = nullptr; // `keys` belongs to the editor closed here: not touched after this
     editor.reset();
     play ({ juce::MidiMessage::noteOn (1, 49, (juce::uint8) 90) });
     editor.reset (p->createEditor());
     ed = dynamic_cast<FmlumeAudioProcessorEditor*> (editor.get());
     CHECK (ed != nullptr);
     if (ed == nullptr) return;
+    shownKeys = &ed->getKeyboardState();
     display.show (ed->getKeyboardState());
     CHECK (! ed->getKeyboardState().isNoteOn (1, 48) && ! ed->getKeyboardState().isNoteOn (1, 49));
     play ({ juce::MidiMessage::noteOn (1, 50, (juce::uint8) 90) });
