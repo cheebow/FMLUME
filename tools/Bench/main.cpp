@@ -2,6 +2,7 @@
 #include "Core/Templates.h"
 #include "DSP/FM/SynthEngine.h"
 #include <chrono>
+#include <string>
 #include <cstdio>
 #include <vector>
 
@@ -40,8 +41,60 @@ static double run (const char* label, PatchData d, HostParams h, int notes, doub
     return load;
 }
 
-int main()
+static ModSlot benchRoute (ModSource s, int target, float depth)
 {
+    ModSlot m;
+    m.source = s;
+    m.target = (int16_t) target;
+    m.depth = depth;
+    m.enabled = true;
+    return m;
+}
+
+// Voice modulation (D-082): the same patch and 32 notes without routes, in normal use, and with all 16 routes
+// per voice (Voice LFO and Voice Mod Envelope running for every note); 16 global routes for comparison.
+static int benchModulation()
+{
+    std::printf ("FMLUME modulation benchmark - 48 kHz, 256 frames, Standard 2x, 32 notes, 6 operators, no effects\n\n");
+    PatchData six = makeCategoryPreset (Category::EPiano).data;
+    for (auto& p : six.fx.proc) p.enabled = false;
+    for (int k = 0; k < kNumOps; ++k) six.sound.engine.operators[(size_t) k] = makeOp (1.0f + k, 0.8f, 0.01f, 1.0f, 0.8f, 0.5f);
+    applyAlgorithm (six.sound.engine, 15); // 1>2>3>4 + 5>6
+    for (auto& m : six.sound.matrix) m = ModSlot {};
+    HostParams h;
+    h.polyphony = 32;
+    const double none = run ("no routes", six, h, 32);
+
+    PatchData normal = six;
+    normal.sound.matrix[0] = benchRoute (ModSource::VoiceVelocity, pc::op (3, kOpLevel), -0.3f);
+    normal.sound.matrix[1] = benchRoute (ModSource::VoiceModEnv, pc::edge (0, 1), 0.3f);
+    normal.sound.matrix[2] = benchRoute (ModSource::VoiceKeytrack, pc::edge (4, 5), -0.2f);
+    normal.sound.matrix[3] = benchRoute (ModSource::VoiceLFO, pc::pitch, 0.01f);
+    normal.sound.matrix[4] = benchRoute (ModSource::LFO1, pc::filterCutoff, 0.2f);
+    normal.sound.matrix[5] = benchRoute (ModSource::ModWheel, pc::edge (1, 2), 0.3f);
+    const double usual = run ("normal use: 4 voice routes + 2 global", normal, h, 32);
+
+    PatchData global = six;
+    const ModSource gs[] = { ModSource::LFO1, ModSource::LFO2, ModSource::ModEnv, ModSource::ModWheel };
+    const int targets[] = { pc::op (0, kOpLevel), pc::edge (0, 1), pc::pitch, pc::op (1, kOpDetune), pc::op (0, kOpRatio), pc::op (2, kOpFeedback),
+                            pc::op (3, kOpCarrierGain), pc::edge (1, 2), pc::edge (2, 3), pc::edge (4, 5), pc::op (4, kOpLevel), pc::op (5, kOpFeedback),
+                            pc::op (5, kOpDetune), pc::op (1, kOpLevel), pc::op (2, kOpRatio), pc::op (3, kOpLevel) };
+    for (int i = 0; i < kNumModRoutes; ++i) global.sound.matrix[(size_t) i] = benchRoute (gs[i % 4], targets[i], 0.05f * (float) (1 + i % 4));
+    const double globalMax = run ("16 global routes (operators, FM, pitch)", global, h, 32);
+
+    PatchData voice = six;
+    const ModSource vs[] = { ModSource::VoiceVelocity, ModSource::VoiceKeytrack, ModSource::VoiceLFO, ModSource::VoiceModEnv };
+    for (int i = 0; i < kNumModRoutes; ++i) voice.sound.matrix[(size_t) i] = benchRoute (vs[i % 4], targets[i], 0.05f * (float) (1 + i % 4));
+    const double voiceMax = run ("16 voice routes, same destinations", voice, h, 32);
+
+    std::printf ("\nnormal use %+.1f %% of a core over no routes; 16 voice routes %+.1f %% (16 global routes %+.1f %%)\n",
+                 usual - none, voiceMax - none, globalMax - none);
+    return 0;
+}
+
+int main (int argc, char** argv)
+{
+    if (argc > 1 && std::string (argv[1]) == "--mod") return benchModulation();
     std::printf ("FMLUME engine benchmark - 48 kHz, 256 frames, single thread, %% of one real-time core\n\n");
     // Reference case of SPEC §17.3: Standard 2x, 16 notes x 1 unison, EQ + Chorus + Delay + Reverb.
     PatchData ref = makeCategoryPreset (Category::EPiano).data;

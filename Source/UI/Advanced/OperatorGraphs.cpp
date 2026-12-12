@@ -51,6 +51,7 @@ void EnvelopeView::refresh (const Preset& p)
     const auto& e = p.data.sound.engine;
     if (source == Source::ModEnvelope) { env = e.modEnv; colour = col::violet; }
     else if (source == Source::ModEnvelope2) { env = e.modEnv2; colour = col::violet; }
+    else if (source == Source::VoiceModEnvelope) { env = e.voiceModEnv; colour = col::good; }
     else
     {
         const auto& op = e.operators[(size_t) ctx.selectedOp];
@@ -116,7 +117,7 @@ void EnvelopeView::mouseDrag (const juce::MouseEvent& e)
     const int code = firstCode();
     const bool mod = source == Source::ModEnvelope;
     const int op = ctx.selectedOp;
-    if (source == Source::ModEnvelope2)
+    if (source == Source::ModEnvelope2 || source == Source::VoiceModEnvelope)
     {
         // no parameter codes: the times use Mod Envelope 1's ranges (the same)
         const float a = timeFromNorm (code, stageNorm (e.position.x - r.getX(), w));
@@ -124,8 +125,9 @@ void EnvelopeView::mouseDrag (const juce::MouseEvent& e)
         const float sustain = juce::jlimit (0.0f, 1.0f, (r.getBottom() - e.position.y) / r.getHeight());
         const float rel = timeFromNorm (code + 3, stageNorm (e.position.x - (handles[1].x + w * kHold), w));
         const int which = dragging;
+        const bool voice = source == Source::VoiceModEnvelope;
         ctx.edit ([=] (Preset& p) {
-            auto& t = p.data.sound.engine.modEnv2;
+            auto& t = voice ? p.data.sound.engine.voiceModEnv : p.data.sound.engine.modEnv2;
             if (which == 0) t.a = a;
             else if (which == 1) { t.d = decay; t.s = sustain; }
             else t.r = rel;

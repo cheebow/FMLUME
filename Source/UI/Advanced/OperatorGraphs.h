@@ -10,7 +10,8 @@ namespace ui
 class EnvelopeView final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    enum class Source { SelectedOperator, ModEnvelope, ModEnvelope2 }; // Mod Envelope 2: same ranges, no parameter codes
+    // Mod Envelope 2 and the Voice Mod Envelope (D-082): Mod Envelope 1's ranges, no parameter codes
+    enum class Source { SelectedOperator, ModEnvelope, ModEnvelope2, VoiceModEnvelope };
     explicit EnvelopeView (Ctx&, Source = Source::SelectedOperator);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;

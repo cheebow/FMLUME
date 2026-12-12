@@ -25,11 +25,30 @@ struct PatchRt
     EnvCoefs env[kNumOps];
 };
 
+// Per-voice routes of a patch (D-082): voice source -> operator / FM amount / pitch destination. Worked out once
+// per patch (cacheBase), so a sound without them never runs any of the per-voice code.
+struct VoiceRouteInfo
+{
+    bool any = false;      // per-voice routes exist (switched off ones too, so they can fade out)
+    bool usesLfo = false, usesEnv = false; // the Voice LFO / Voice Mod Envelope is read by some route
+    int numRoutes = 0;
+    int8_t route[kNumModRoutes] {};    // route indices
+    int8_t routeCode[kNumModRoutes] {}; // index into code[] for each route of route[]
+    int numCodes = 0;
+    int16_t code[kNumModRoutes] {};     // their destinations (each once)
+    int8_t codeRamp[kNumModRoutes] {};  // ramp of each destination, -1 for a frequency one
+    bool voiced[kNumRamps] {};          // ramps that have a value per voice
+    int numVoicedRamps = 0;
+    int8_t voicedRamp[kNumRamps] {};
+    bool freq = false;                  // Ratio / Fixed Hz / Detune / Pitch per voice
+};
+
 struct PatchSlot
 {
     CompiledPatch cp;
     PatchRt rt;
     float fxBaseNorm[kNumFx * kFxParams + 1] {}; // fx params + portamento (codes fxBase..total)
+    VoiceRouteInfo vi;
 };
 
 struct OpRt
@@ -56,6 +75,15 @@ struct NoteVoice
     double releaseSamples = 0.0;
     EnvState env[kNumOps];
     OpRt op[kMaxUnison][kNumOps];
+    // Voice modulation (D-082). The sources run for every voice; the values below are used only while the
+    // voice's patch has per-voice routes (vmod).
+    Lfo vlfo;
+    float vlfoVal = 0.0f, venvVal = 0.0f;
+    EnvState venv;
+    bool vmod = false;
+    float vCur[kNumRamps] {}, vInc[kNumRamps] {}, vTgt[kNumRamps] {}; // only the slot's voiced ramps are used
+    float vRatio[kNumOps] {}, vFixed[kNumOps] {}, vDetune[kNumOps] {}, vPitch = 0.0f;
+    float vDelta[kNumModRoutes] {}; // the voice's offset of each per-voice destination (display)
 };
 
 struct MonoNote { int note; float vel; };
@@ -119,6 +147,14 @@ struct SynthEngine::Impl
     // or moving its depth, never jumps. Snapped with everything else when a sound is loaded, so a sound that is
     // not being edited computes exactly what it did before 0.2.0.
     float routeDepth[kNumModRoutes] {};
+    // Voice sources as the global side reads them (PS-002 R6, D-082): the newest sounding voice's values, smoothed
+    // over 5 ms, kept when no voice sounds. Order: velocity, key, LFO, envelope.
+    float voiceRep[4] {};
+    int repVoice = -1;           // the voice they come from (display), -1 when none sounds
+    double voiceLfoClock = 0.0;  // Voice LFO in Free: where a new note starts (0..1)
+    double ppqNow = 0.0;         // musical position at the current control tick
+    bool hostPlayingNow = false;
+    EnvCoefs voiceEnvCoefs;
     float macroEff[kNumMacros] {};
     float lastDelta[pc::total] {};
     float outGain[2] {}, outGainT[2] { 1.0f, 1.0f }; // preset level and pan, left / right
@@ -188,6 +224,52 @@ struct SynthEngine::Impl
                 sl.fxBaseNorm[t * kFxParams + p] = d.name != nullptr ? toNorm (d, sl.cp.data.fx.proc[(size_t) t].p[(size_t) p]) : 0.0f;
             }
         sl.fxBaseNorm[pc::portamento - pc::fxBase] = toNorm (paramDesc (pc::portamento), sl.cp.data.perf.portamento);
+        buildVoiceInfo (sl);
+    }
+
+    static void buildVoiceInfo (PatchSlot& sl)
+    {
+        VoiceRouteInfo vi;
+        const SoundPatch& s = sl.cp.data.sound;
+        const EnginePatch& ep = s.engine;
+        for (int j = 0; j < kNumModRoutes; ++j)
+        {
+            const auto& m = s.matrix[(size_t) j];
+            if (m.source == ModSource::VoiceLFO && m.target >= 0) vi.usesLfo = true;
+            if (m.source == ModSource::VoiceModEnv && m.target >= 0) vi.usesEnv = true;
+            if (m.target < 0 || ! routeIsPerVoice (m.source, m.target) || ! sl.rt.exists[m.target]) continue;
+            int ci = 0;
+            while (ci < vi.numCodes && vi.code[ci] != m.target) ++ci;
+            if (ci == vi.numCodes)
+            {
+                const int c = m.target;
+                int ramp = -1;
+                if (pc::isEdge (c)) ramp = kRampEdge + findEdge (ep, (c - pc::edgeBase) / kNumOps, (c - pc::edgeBase) % kNumOps);
+                else if (pc::isOp (c))
+                {
+                    const int k = c / kOpFieldCount, f = c % kOpFieldCount;
+                    if (f == kOpLevel) ramp = kRampLevel + k;
+                    else if (f == kOpCarrierGain) ramp = kRampCarrier + k;
+                    else if (f == kOpFeedback) ramp = kRampFeedback + k;
+                }
+                vi.code[vi.numCodes] = (int16_t) c;
+                vi.codeRamp[vi.numCodes] = (int8_t) ramp;
+                ++vi.numCodes;
+                if (ramp >= 0)
+                {
+                    vi.voiced[ramp] = true;
+                    if (ramp >= kRampCarrier && ramp < kRampCarrier + kNumOps) vi.voiced[kRampNorm] = true;
+                }
+                else vi.freq = true;
+            }
+            vi.route[vi.numRoutes] = (int8_t) j;
+            vi.routeCode[vi.numRoutes] = (int8_t) ci;
+            ++vi.numRoutes;
+        }
+        vi.any = vi.numRoutes > 0;
+        for (int r = 0; r < kNumRamps; ++r)
+            if (vi.voiced[r]) vi.voicedRamp[vi.numVoicedRamps++] = (int8_t) r;
+        sl.vi = vi;
     }
 
     void resetState()
@@ -209,6 +291,9 @@ struct SynthEngine::Impl
         modEnv = modEnv2 = EnvState {};
         modEnvVal = modEnv2Val = 0.0f;
         for (auto& r : routeDepth) r = 0.5f;
+        for (auto& r : voiceRep) r = 0.0f;
+        repVoice = -1;
+        voiceLfoClock = 0.0;
         std::memset (lastDelta, 0, sizeof (lastDelta));
         filter.reset();
         for (int ch = 0; ch < 2; ++ch) { dec2[ch].reset(); dec1[ch].reset(); dcBlock[ch].reset(); }
@@ -256,8 +341,18 @@ struct SynthEngine::Impl
         PatchSlot& c = slots[(size_t) cur];
         if (! incoming.forceNewGeneration && incoming.structureHash == c.cp.structureHash)
         {
+            bool wasVoiced[kNumRamps];
+            std::memcpy (wasVoiced, c.vi.voiced, sizeof (wasVoiced));
             c.cp = incoming;
             cacheBase (c);
+            // A ramp a per-voice route moves only from now on starts, in each sounding voice, from the shared one.
+            for (int i = 0; i < kMaxPolyphony; ++i)
+            {
+                NoteVoice& v = voices[(size_t) i];
+                if (! v.active || ! v.vmod || v.slot != cur) continue;
+                for (int q = 0; q < c.vi.numVoicedRamps; ++q)
+                    if (const int r = c.vi.voicedRamp[q]; ! wasVoiced[r]) { v.vCur[r] = c.rt.cur[r]; v.vTgt[r] = c.rt.tgt[r]; v.vInc[r] = c.rt.inc[r]; }
+            }
         }
         else
         {
@@ -298,6 +393,10 @@ struct SynthEngine::Impl
             case ModSource::Keytrack: return lastKey;
             case ModSource::ModWheel: return wheelSm;
             case ModSource::Aftertouch: return atSm;
+            case ModSource::VoiceVelocity: return voiceRep[0];
+            case ModSource::VoiceKeytrack: return voiceRep[1];
+            case ModSource::VoiceLFO: return voiceRep[2];
+            case ModSource::VoiceModEnv: return voiceRep[3];
             default: break;
         }
         if (modSourceIsMacro (src)) return macroEff[(int) src - (int) ModSource::Macro1]; // after the routes into macros
@@ -390,6 +489,7 @@ struct SynthEngine::Impl
         {
             const auto& m = es.matrix[(size_t) j];
             if (pc::isMacroDest (m.target)) continue;
+            if (m.target >= 0 && routeIsPerVoice (m.source, m.target)) continue; // computed for each voice (voiceTick)
             const bool live = routeLive (m, rt);
             if (! live && (routeDepth[j] == 0.5f || ! routeReachable (m, rt) || m.source == ModSource::None)) continue;
             const int c = m.target;
@@ -422,6 +522,131 @@ struct SynthEngine::Impl
             modEnv2Val = modEnv2.tick (c2);
         }
         else modEnv2Val = 0.0f;
+    }
+
+    // ---- voice modulation (D-082) ---------------------------------------------------------------
+    static float voiceSource (const NoteVoice& v, ModSource s)
+    {
+        switch (s)
+        {
+            case ModSource::VoiceVelocity: return v.vel;
+            case ModSource::VoiceKeytrack: return clampf ((float) (v.note - 60) / 60.0f, -1.0f, 1.0f);
+            case ModSource::VoiceLFO: return v.vlfoVal;
+            case ModSource::VoiceModEnv: return v.venvVal;
+            default: return 0.0f;
+        }
+    }
+
+    float voiceLfoRate (const LFOState& l) const { return l.sync ? (float) (bpmNow / 60.0 / syncDivBeats (l.syncDiv)) : l.rateHz; }
+
+    // Runs the Voice LFO / Voice Mod Envelope of every voice (only when a route reads them), and the values the
+    // global side reads: the newest sounding voice's (R6).
+    void tickVoiceSources (const PatchSlot& sl, float dt, bool snap)
+    {
+        const VoiceRouteInfo& vi = sl.vi;
+        const EnginePatch& ep = sl.cp.data.sound.engine;
+        float lfoRate = 0.0f;
+        if (vi.usesLfo)
+        {
+            const auto& l = ep.voiceLfo;
+            lfoRate = voiceLfoRate (l);
+            // Free: the clock a new note starts from. Tempo sync while the host plays: on the host's beat.
+            if (l.sync && hostPlayingNow) voiceLfoClock = ppqNow / syncDivBeats (l.syncDiv);
+            else voiceLfoClock += (double) lfoRate * dt;
+            voiceLfoClock -= std::floor (voiceLfoClock);
+        }
+        if (vi.usesEnv) voiceEnvCoefs.set (ep.voiceModEnv, sr / kControlInterval);
+        int newest = -1;
+        for (int i = 0; i < kMaxPolyphony; ++i)
+        {
+            NoteVoice& v = voices[(size_t) i];
+            if (! v.active) continue;
+            if (vi.usesLfo) v.vlfoVal = v.vlfo.tick (ep.voiceLfo.shape, lfoRate, dt);
+            if (vi.usesEnv) v.venvVal = v.venv.tick (voiceEnvCoefs);
+            if (v.fadeInc == 0.0f && (newest < 0 || v.age > voices[(size_t) newest].age)) newest = i;
+        }
+        repVoice = newest;
+        if (newest < 0) return; // no voice: the last values stay
+        const NoteVoice& v = voices[(size_t) newest];
+        const float t[4] = { v.vel, voiceSource (v, ModSource::VoiceKeytrack), v.vlfoVal, v.venvVal };
+        const float c = snap ? 1.0f : (float) (1.0 - std::exp (-dt / 0.005));
+        for (int i = 0; i < 4; ++i) voiceRep[i] += c * (t[i] - voiceRep[i]);
+    }
+
+    // The per-voice routes of one voice: their offsets, the voice's own targets of the ramps they move (and of its
+    // frequencies), glided like the shared ramps. A destination a route of this voice does not move (offset 0)
+    // gets exactly the shared value.
+    void voiceTick (NoteVoice& v, const PatchSlot& sl, const float* delta, float cF, float invLen, bool snap)
+    {
+        const VoiceRouteInfo& vi = sl.vi;
+        const PatchRt& rt = sl.rt;
+        const SoundPatch& es = sl.cp.data.sound;
+        if (! v.vmod)
+        {
+            // from the shared ramps (a route was added while the note sounds)
+            for (int i = 0; i < vi.numVoicedRamps; ++i)
+            {
+                const int r = vi.voicedRamp[i];
+                v.vCur[r] = rt.cur[r]; v.vTgt[r] = rt.tgt[r]; v.vInc[r] = rt.inc[r];
+            }
+            v.vmod = true;
+        }
+        float vd[kNumModRoutes] {};
+        for (int i = 0; i < vi.numRoutes; ++i)
+        {
+            const int j = vi.route[i];
+            const auto& m = es.matrix[(size_t) j];
+            if (! routeLive (m, rt) && routeDepth[j] == 0.5f) continue;
+            float depthNorm = routeDepth[j];
+            if (j < kNumModSlots) depthNorm += delta[pc::matrixDepthBase + j];
+            const float depth = clampf (depthNorm, 0.0f, 1.0f) * 2.0f - 1.0f;
+            vd[vi.routeCode[i]] += depth * applyCurve (m.curve, applyRoutePolarity (m.source, m.polarity, voiceSource (v, m.source)));
+        }
+        if (vi.freq)
+        {
+            for (int k = 0; k < kNumOps; ++k)
+            {
+                v.vRatio[k] = rt.eff[pc::op (k, kOpRatio)];
+                v.vFixed[k] = rt.eff[pc::op (k, kOpFixedHz)];
+                v.vDetune[k] = rt.eff[pc::op (k, kOpDetune)];
+            }
+            v.vPitch = rt.eff[pc::pitch];
+        }
+        float rampT[kNumRamps];
+        for (int i = 0; i < vi.numCodes; ++i)
+        {
+            const int c = vi.code[i];
+            v.vDelta[i] = vd[i];
+            const float eff = vd[i] == 0.0f ? rt.eff[c] : fromNorm (paramDesc (c), rt.baseNorm[c] + delta[c] + vd[i]);
+            if (const int r = vi.codeRamp[i]; r >= 0) rampT[r] = eff;
+            else if (c == pc::pitch) v.vPitch = eff;
+            else
+            {
+                const int k = c / kOpFieldCount, f = c % kOpFieldCount;
+                if (f == kOpRatio) v.vRatio[k] = eff;
+                else if (f == kOpFixedHz) v.vFixed[k] = eff;
+                else if (f == kOpDetune) v.vDetune[k] = eff;
+            }
+        }
+        if (vi.voiced[kRampNorm])
+        {
+            const EnginePatch& ep = es.engine;
+            float carrierSum = 0.0f;
+            for (int k = 0; k < kNumOps; ++k)
+                if (ep.operators[(size_t) k].enabled)
+                    carrierSum += vi.voiced[kRampCarrier + k] ? rampT[kRampCarrier + k] : rt.eff[pc::op (k, kOpCarrierGain)];
+            rampT[kRampNorm] = 1.0f / std::sqrt (std::max (1.0f, carrierSum));
+        }
+        for (int i = 0; i < vi.numVoicedRamps; ++i)
+        {
+            const int r = vi.voicedRamp[i];
+            if (snap) { v.vCur[r] = v.vTgt[r] = rampT[r]; v.vInc[r] = 0.0f; }
+            else
+            {
+                v.vTgt[r] += cF * (rampT[r] - v.vTgt[r]);
+                v.vInc[r] = (v.vTgt[r] - v.vCur[r]) * invLen;
+            }
+        }
     }
 
     static bool usesModEnv2 (const SoundPatch& s)
@@ -459,6 +684,7 @@ struct SynthEngine::Impl
         float delta[pc::total];
         if (snap) std::memcpy (rt.eff, rt.basePhys, sizeof (rt.eff));
         advanceModSources (sl, dt);
+        tickVoiceSources (sl, dt, snap);
         advanceRoutes (sl, cH, snap);
         evalModulation (sl, delta);
         std::memcpy (lastDelta, delta, sizeof (lastDelta));
@@ -492,6 +718,19 @@ struct SynthEngine::Impl
                     rt.tgt[r] += cF * (target[r] - rt.tgt[r]);
                     rt.inc[r] = (rt.tgt[r] - rt.cur[r]) * invLen;
                 }
+            }
+            // Per-voice routes (D-082). A voice of an older generation keeps its values (it is fading out).
+            for (int i = 0; i < kMaxPolyphony; ++i)
+            {
+                NoteVoice& v = voices[(size_t) i];
+                if (! v.active) continue;
+                if (v.slot != cur)
+                {
+                    if (v.vmod) { const auto& ovi = slots[(size_t) v.slot].vi; for (int q = 0; q < ovi.numVoicedRamps; ++q) v.vInc[ovi.voicedRamp[q]] = 0.0f; }
+                    continue;
+                }
+                if (sl.vi.any) voiceTick (v, sl, delta, cF, invLen, snap);
+                else v.vmod = false;
             }
         }
 
@@ -577,6 +816,24 @@ struct SynthEngine::Impl
         lastVel = vel;
         lastKey = clampf ((float) (note - 60) / 60.0f, -1.0f, 1.0f);
         triggerMod();
+        startVoiceMod (v, (int) (&v - voices.get()));
+    }
+
+    // A new note: the Voice LFO starts (Retrigger: at its start phase; Free: where the running clock is), the Voice
+    // Mod Envelope starts from 0, and a voice of a patch with per-voice routes starts at its own values.
+    void startVoiceMod (NoteVoice& v, int index)
+    {
+        const PatchSlot& sl = slots[(size_t) cur];
+        const auto& l = sl.cp.data.sound.engine.voiceLfo;
+        v.vlfo.reset (0x5EEDu + (uint64_t) index * 7919u + v.age * 104729u, l.retrig ? l.phase : (float) voiceLfoClock + l.phase);
+        v.vlfoVal = v.vlfo.tick (l.shape, 0.0f, 0.0f); // the value at the start phase (does not advance)
+        v.venv = EnvState {};
+        v.venv.gateOn();
+        v.venvVal = 0.0f;
+        std::memset (v.vDelta, 0, sizeof (v.vDelta));
+        v.vmod = false;
+        if (sl.vi.any)
+            voiceTick (v, sl, lastDelta, 1.0f, 1.0f / (float) (kControlInterval * os), true);
     }
 
     void releaseVoice (NoteVoice& v)
@@ -585,6 +842,7 @@ struct SynthEngine::Impl
         if (v.releasing) return;
         v.releasing = true;
         for (auto& e : v.env) e.gateOff();
+        v.venv.gateOff();
     }
 
     void fadeVoice (NoteVoice& v, double seconds)
@@ -607,6 +865,9 @@ struct SynthEngine::Impl
         v.releasing = false;
         v.releaseSamples = 0.0;
         for (auto& e : v.env) e.gateOn();
+        // the voice sources restart as the operator envelopes do (from where they are); legato keeps them running
+        v.venv.gateOn();
+        if (const auto& l = slots[(size_t) cur].cp.data.sound.engine.voiceLfo; l.retrig) v.vlfo.retrigger (l.phase);
         lastVel = vel;
         triggerMod();
     }
@@ -793,6 +1054,11 @@ struct SynthEngine::Impl
         const EnginePatch& ep = sl.cp.data.sound.engine;
         PatchRt& rt = sl.rt;
         const float velInv = 1.0f - v.vel;
+        // Ramps: the voice's own where a per-voice route moves them (D-082), the shared ones otherwise.
+        const bool vm = v.vmod;
+        const bool* voiced = sl.vi.voiced;
+        const auto rCur = [&] (int r) { return vm && voiced[r] ? v.vCur[r] : rt.cur[r]; };
+        const auto rInc = [&] (int r) { return vm && voiced[r] ? v.vInc[r] : rt.inc[r]; };
 
         bool alive = false;
         for (int a = 0; a < ce.numActive; ++a)
@@ -801,19 +1067,19 @@ struct SynthEngine::Impl
             EnvState& e = v.env[k];
             const EnvCoefs& c = rt.env[k];
             const float velScale = 1.0f - rt.eff[pc::op (k, kOpVelToLevel)] * velInv;
-            float lvl = rt.cur[kRampLevel + k] * velScale;
-            const float lvlInc = rt.inc[kRampLevel + k] * velScale;
+            float lvl = rCur (kRampLevel + k) * velScale;
+            const float lvlInc = rInc (kRampLevel + k) * velScale;
             float* amp = ampBuf[k];
             for (int i = 0; i < ilen; ++i) { amp[i] = e.tick (c) * lvl; lvl += lvlInc; }
-            const bool carrier = rt.cur[kRampCarrier + k] > 1.0e-6f || rt.inc[kRampCarrier + k] != 0.0f;
+            const bool carrier = rCur (kRampCarrier + k) > 1.0e-6f || rInc (kRampCarrier + k) != 0.0f;
             if (carrier && e.stage != EnvState::Idle && ! (e.stage == EnvState::Decay && e.value < 2.0e-5f && c.sustain < 2.0e-5f))
                 alive = true;
         }
 
         // Per-sample output gain: steal fade * normalisation.
         {
-            float f = v.fade, nrm = rt.cur[kRampNorm];
-            const float fInc = v.fadeInc, nInc = rt.inc[kRampNorm];
+            float f = v.fade, nrm = rCur (kRampNorm);
+            const float fInc = v.fadeInc, nInc = rInc (kRampNorm);
             const float base = kVoiceGain / std::sqrt ((float) v.unison);
             for (int i = 0; i < ilen; ++i)
             {
@@ -825,7 +1091,8 @@ struct SynthEngine::Impl
         const bool retarget = tickStart || v.fresh;
         const float bendSemis = bendSm * ep.pitchBendRange;
         const float noteSemis = v.pitchNow + bendSemis;
-        const float pitchMod = rt.eff[pc::pitch];
+        const bool vf = vm && sl.vi.freq;
+        const float pitchMod = vf ? v.vPitch : rt.eff[pc::pitch];
         // Frequency glides are scheduled once per control tick so the result is block-size independent.
         const double tickSmooth = 1.0 - std::exp (-(double) kControlInterval / (0.004 * sr));
         const double maxInc = kTwoPi * 0.45;
@@ -849,8 +1116,11 @@ struct SynthEngine::Impl
                 if (retarget)
                 {
                     const float kt = rt.eff[pc::op (k, kOpKeyTracking)];
-                    const float semis = noteSemis * kt + (rt.eff[pc::op (k, kOpDetune)] + uniCents) * 0.01f + pitchMod;
-                    const double baseHz = opS.pitchMode == PitchMode::Ratio ? 440.0 * rt.eff[pc::op (k, kOpRatio)] : (double) rt.eff[pc::op (k, kOpFixedHz)];
+                    const float detune = vf ? v.vDetune[k] : rt.eff[pc::op (k, kOpDetune)];
+                    const float ratio = vf ? v.vRatio[k] : rt.eff[pc::op (k, kOpRatio)];
+                    const float fixedHz = vf ? v.vFixed[k] : rt.eff[pc::op (k, kOpFixedHz)];
+                    const float semis = noteSemis * kt + (detune + uniCents) * 0.01f + pitchMod;
+                    const double baseHz = opS.pitchMode == PitchMode::Ratio ? 440.0 * ratio : (double) fixedHz;
                     const double hz = baseHz * std::exp2 ((double) semis / 12.0);
                     const double targetInc = std::min (kTwoPi * hz / isr, maxInc);
                     if (v.fresh) { o.inc = targetInc; o.dInc = 0.0; }
@@ -871,15 +1141,15 @@ struct SynthEngine::Impl
                 {
                     const int from = ce.inFrom[k][j], edge = ce.inEdge[k][j];
                     const float vs = 1.0f - rt.eff[pc::op (from, kOpVelToIndex)] * velInv;
-                    float idx = rt.cur[kRampEdge + edge] * vs;
-                    const float idxInc = rt.inc[kRampEdge + edge] * vs;
+                    float idx = rCur (kRampEdge + edge) * vs;
+                    const float idxInc = rInc (kRampEdge + edge) * vs;
                     const float* src = outBuf[from];
                     if (j == 0) for (int i = 0; i < ilen; ++i) { modBuf[i] = idx * src[i]; idx += idxInc; }
                     else for (int i = 0; i < ilen; ++i) { modBuf[i] += idx * src[i]; idx += idxInc; }
                 }
 
-                float fb = rt.cur[kRampFeedback + k];
-                const float fbInc = rt.inc[kRampFeedback + k];
+                float fb = rCur (kRampFeedback + k);
+                const float fbInc = rInc (kRampFeedback + k);
                 const bool hasFb = fb > 0.0f || fbInc != 0.0f;
                 double ph = o.phase, inc = o.inc;
                 float p1 = o.p1, p2 = o.p2;
@@ -923,8 +1193,8 @@ struct SynthEngine::Impl
                 o.p1 = sanitize (p1);
                 o.p2 = sanitize (p2);
 
-                float cg = rt.cur[kRampCarrier + k];
-                const float cgInc = rt.inc[kRampCarrier + k];
+                float cg = rCur (kRampCarrier + k);
+                const float cgInc = rInc (kRampCarrier + k);
                 if (cg > 0.0f || cgInc != 0.0f)
                 {
                     if (! mixStarted) { for (int i = 0; i < ilen; ++i) { mixBuf[i] = cg * out[i]; cg += cgInc; } mixStarted = true; }
@@ -952,6 +1222,8 @@ struct SynthEngine::Impl
 
         const bool alive = renderVoiceOps (v, sl, ilen);
         v.fresh = false;
+        if (v.vmod)
+            for (int i = 0; i < sl.vi.numVoicedRamps; ++i) { const int r = sl.vi.voicedRamp[i]; v.vCur[r] += v.vInc[r] * (float) ilen; }
         v.fade += v.fadeInc * (float) ilen;
         if (v.releasing) v.releaseSamples += ilen;
 
@@ -1212,6 +1484,8 @@ void SynthEngine::process (float* left, float* right, int n, const MidiEvent* ev
         // Control tick first, so events at this position (e.g. a note-on in the very first block)
         // already see the current patch's effective parameters.
         const int phase = (int) (d.sampleCounter % (uint64_t) kControlInterval);
+        d.ppqNow = ppq + pos * bps;
+        d.hostPlayingNow = hostPlaying;
         if (phase == 0 || d.snapNext) d.controlTick();
         while (ev < total && d.seqEvents[ev].offset <= pos) d.handleEvent (d.seqEvents[ev++]);
         int end = n;
@@ -1237,6 +1511,15 @@ void SynthEngine::process (float* left, float* right, int n, const MidiEvent* ev
     meterPeak[0].store (peakL, std::memory_order_relaxed);
     meterPeak[1].store (peakR, std::memory_order_relaxed);
     for (int c = 0; c < pc::total; ++c) liveDelta[c].store (d.lastDelta[c], std::memory_order_relaxed);
+    // Per-voice destinations show the newest sounding voice (the one the global side reads, R6) (D-082).
+    {
+        const auto& vi = d.slots[(size_t) d.cur].vi;
+        const int rv = d.repVoice;
+        if (vi.any && rv >= 0 && d.voices[(size_t) rv].vmod && d.voices[(size_t) rv].slot == d.cur)
+            for (int i = 0; i < vi.numCodes; ++i)
+                liveDelta[vi.code[i]].store (d.lastDelta[vi.code[i]] + d.voices[(size_t) rv].vDelta[i], std::memory_order_relaxed);
+        liveVoiceNote.store (rv >= 0 ? d.voices[(size_t) rv].note : -1, std::memory_order_relaxed);
+    }
     for (int i = 0; i < kNumMacros; ++i) liveMacro[i].store (d.macroEff[i], std::memory_order_relaxed);
     for (int s = 1; s < (int) ModSource::Count; ++s) liveSource[s].store (d.sourceValue ((ModSource) s), std::memory_order_relaxed);
 }

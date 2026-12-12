@@ -110,6 +110,13 @@ int routeTargetFromId (const std::string& id); // -1 if unknown
 std::string routeTargetName (int code);        // "Op 1 Level", "Macro 3"
 // Is source -> target a loop the matrix refuses (D-081)? A macro modulating a macro, an LFO its own rate.
 bool isRouteLoop (ModSource source, int target);
+// Indirect loops too (D-082, PS-002 R15): a route whose destination feeds, through other routes or macro
+// assignments, back into its own source (LFO 1 -> LFO 2 Rate with LFO 2 -> LFO 1 Rate; LFO 1 -> Macro 1 with
+// Macro 1 assigned to LFO 1 Rate). The working routes are taken in order, so the route that closes a loop is
+// the one refused. loops[j] is also set for a switched-off route that would close a loop if it were on.
+void findRouteLoops (const SoundPatch& s, bool loops[kNumModRoutes]);
+// Would a new working route source -> target close a loop with the routes and assignments there are now?
+bool routeWouldLoop (const SoundPatch& s, ModSource source, int target);
 // Reads a source value the way a route asks for (RoutePolarity). Auto passes it through unchanged.
 bool modSourceIsBipolar (ModSource s); // LFO 1 / 2 and Key Track: -1..1; the others 0..1
 float applyRoutePolarity (ModSource s, RoutePolarity p, float x);
@@ -127,4 +134,11 @@ float macroDelta (const MacroMapping& m, float v);
 const char* modSourceName (ModSource s); // "lfo1", "macro3", ...
 int modSourceFromName (const std::string& s);
 inline bool modSourceIsMacro (ModSource s) { return s >= ModSource::Macro1 && s <= ModSource::Macro8; }
+// Voice sources (D-082): computed for each note.
+inline bool modSourceIsVoice (ModSource s) { return s >= ModSource::VoiceVelocity && s <= ModSource::VoiceModEnv; }
+// Destinations a voice source moves for each voice (D-082): an operator's Ratio, Fixed Hz, Detune, Level, Feedback
+// and Output, an FM amount, Pitch. Every other destination of a voice source reads the newest sounding note.
+bool isVoiceTarget (int code);
+// Does route source -> target run for each voice?
+inline bool routeIsPerVoice (ModSource s, int target) { return modSourceIsVoice (s) && isVoiceTarget (target); }
 } // namespace fmlume

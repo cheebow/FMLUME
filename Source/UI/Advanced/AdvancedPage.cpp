@@ -92,6 +92,7 @@ void AdvancedPage::timerCallback()
         k->setRing (r);
     }
     if (chips.isVisible()) chips.tickLive();
+    if (tabs.getCurrentTabIndex() == filterModTab) modulation.tickLive();
 }
 
 // ---------------------------------------------------------------------------------------------- routes
@@ -166,14 +167,22 @@ juce::PopupMenu AdvancedPage::buildKnobMenu (int code)
         sub.addItem (base + kShowInMatrix, "Show in the Matrix");
         sub.addItem (base + kRemove, "Remove");
         const juce::String problem = modui::routeProblem (p, host, j);
-        menu.addSubMenu ("Route " + juce::String (j + 1) + ": " + modui::sourceName (m.source) + "   " + modui::depthText (m.depth)
+        menu.addSubMenu ("Route " + juce::String (j + 1) + ": " + modui::sourceName (m.source) + (modui::routeRunsPerVoice (m) ? " (each note)" : "") + "   " + modui::depthText (m.depth)
                              + (problem.isNotEmpty() ? "   (" + problem + ")" : juce::String()), sub);
     }
     if (! any) menu.addItem (-1, "No modulation yet", false, false);
     const bool full = modui::freeRoute (p) < 0;
     juce::PopupMenu add;
-    for (int s = 1; s < (int) ModSource::Count; ++s)
-        add.addItem (kAddBase + s, modui::sourceName ((ModSource) s), ! full && modui::canRoute (p, (ModSource) s, code));
+    // grouped like the chips: Global, Voice (each note, or the newest note for a shared destination), Macros
+    for (auto group : { modui::SourceGroup::global, modui::SourceGroup::voice, modui::SourceGroup::macro })
+    {
+        juce::String heading = modui::sourceGroupName (group);
+        if (group == modui::SourceGroup::voice) heading = isVoiceTarget (code) ? "Voice: each note by itself" : "Voice: reads the newest note";
+        add.addSectionHeader (heading);
+        for (int s = 1; s < (int) ModSource::Count; ++s)
+            if (modui::sourceGroup ((ModSource) s) == group)
+                add.addItem (kAddBase + s, modui::sourceName ((ModSource) s), ! full && modui::canRoute (p, (ModSource) s, code));
+    }
     menu.addSubMenu (full ? "Add modulation (all 16 routes are in use)" : "Add modulation", add, ! full);
     return menu;
 }

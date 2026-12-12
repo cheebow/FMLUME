@@ -26,6 +26,15 @@ juce::Button* findButton (juce::Component& root, const juce::String& text)
     return nullptr;
 }
 
+juce::Button* findShownButton (juce::Component& root, const juce::String& text)
+{
+    if (! root.isVisible()) return nullptr;
+    if (auto* b = dynamic_cast<juce::Button*> (&root); b != nullptr && b->getButtonText() == text) return b;
+    for (auto* child : root.getChildren())
+        if (auto* b = findShownButton (*child, text)) return b;
+    return nullptr;
+}
+
 bool hasViewport (juce::Component& c)
 {
     if (dynamic_cast<juce::TextEditor*> (&c) != nullptr) return false; // a text field's own viewport scrolls its text
@@ -76,8 +85,8 @@ FM_TEST ("modui", "Tabs: drop-target pages first; Filter & Mod has Sources / Mat
     auto& adv = e.adv();
     CHECK (adv.tabs.getTabNames() == juce::StringArray ({ "Operators", "Filter & Mod", "FX", "Rhythm", "Performance" }));
     struct Case { int tab, page; bool chips; };
-    for (const auto c : { Case { 0, 0, true }, Case { 1, 0, true }, Case { 1, 1, false }, Case { 1, 2, false }, Case { 2, 0, true },
-                          Case { 3, 0, false }, Case { 4, 0, false }, Case { 1, 0, true } })
+    for (const auto c : { Case { 0, 0, true }, Case { 1, 0, true }, Case { 1, 1, false }, Case { 1, 2, false }, Case { 1, 3, false },
+                          Case { 2, 0, true }, Case { 3, 0, false }, Case { 4, 0, false }, Case { 1, 0, true } })
     {
         e.show (c.tab, c.page);
         CHECK (adv.showsSourceBar() == c.chips);
@@ -85,15 +94,31 @@ FM_TEST ("modui", "Tabs: drop-target pages first; Filter & Mod has Sources / Mat
         if (c.tab == ui::AdvancedPage::filterModTab)
         {
             int chosen = 0;
-            for (const char* name : { "Sources", "Matrix", "Macros" })
+            for (const char* name : { "Global Sources", "Voice Sources", "Matrix", "Macros" })
                 if (auto* b = findButton (adv, name)) chosen += b->getToggleState() ? 1 : 0;
             CHECK (chosen == 1);
             CHECK (adv.modulationTab().page() == c.page);
         }
     }
-    CHECK (adv.sourceBar().numChips() == 16);
+    // three groups: 8 global, 4 voice (D-082), 8 macros
+    CHECK (adv.sourceBar().numChips() == 20);
     CHECK (adv.sourceBar().chipSource (0) == ModSource::LFO1 && adv.sourceBar().chipSource (3) == ModSource::ModEnv2
-           && adv.sourceBar().chipSource (15) == ModSource::Macro8);
+           && adv.sourceBar().chipSource (8) == ModSource::VoiceLFO && adv.sourceBar().chipSource (11) == ModSource::VoiceKeytrack
+           && adv.sourceBar().chipSource (19) == ModSource::Macro8);
+    // at the smallest window the chips stay wide enough to read and do not overlap
+    e.ed->setSize (960, 660);
+    pump();
+    e.show (0, 0);
+    int narrowest = 1000;
+    for (int i = 0; i < adv.sourceBar().numChips(); ++i)
+    {
+        const auto r = adv.sourceBar().chip (i).getBounds();
+        narrowest = juce::jmin (narrowest, r.getWidth());
+        if (i > 0) CHECK (adv.sourceBar().chip (i - 1).getBounds().getRight() <= r.getX());
+        CHECK (r.getHeight() >= 26);
+    }
+    std::printf ("    960 x 660: narrowest chip %d px\n", narrowest);
+    CHECK (narrowest >= 34);
 }
 
 FM_TEST ("modui", "No scrolling: at the default and the smallest window every page fits, and the Matrix shows all 16 rows")
@@ -309,4 +334,138 @@ FM_TEST ("state", "Mod Matrix in a project state: 16 routes, polarity, Mod Envel
     juce::MemoryBlock again;
     b.getStateInformation (again);
     CHECK (again == state);
+}
+
+FM_TEST ("modui", "Voice sources: a chip makes a per-note route on an operator, a newest-note route on the filter; the Matrix says which")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    e.edit (clearRoutes);
+    e.show (ui::AdvancedPage::operatorsTab);
+    CHECK (adv.canDropSource (pc::op (0, kOpLevel), ModSource::VoiceVelocity));
+    adv.dropSource (pc::op (0, kOpLevel), ModSource::VoiceVelocity);
+    adv.dropSource (pc::filterCutoff, ModSource::VoiceModEnv);
+    auto p = e.preset();
+    CHECK (p.data.sound.matrix[0].source == ModSource::VoiceVelocity && ui::modui::routeRunsPerVoice (p.data.sound.matrix[0]));
+    CHECK (p.data.sound.matrix[1].source == ModSource::VoiceModEnv && ! ui::modui::routeRunsPerVoice (p.data.sound.matrix[1]));
+    CHECK (ui::modui::routeEffect (p.data.sound.matrix[1]).contains ("newest note"));
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::matrixPage);
+    adv.refresh (e.preset());
+    auto scopeOf = [&] (int j) {
+        juce::String text;
+        for (auto* c : adv.modulationTab().matrix().rowComponent (j).getChildren())
+            if (auto* l = dynamic_cast<juce::Label*> (c); l != nullptr && (l->getText() == "Voice" || l->getText() == "Global")) text = l->getText();
+        return text;
+    };
+    CHECK (scopeOf (0) == "Voice");
+    CHECK (scopeOf (1) == "Global");
+    CHECK (scopeOf (2).isEmpty()); // an empty route
+    // the knob menu groups the sources: Global, Voice (here: each note), Macros
+    e.show (ui::AdvancedPage::operatorsTab);
+    const auto menu = adv.buildKnobMenu (pc::op (1, kOpLevel));
+    bool voiceHeading = false;
+    for (juce::PopupMenu::MenuItemIterator it (menu, true); it.next();)
+        voiceHeading = voiceHeading || it.getItem().text == "Voice: each note by itself";
+    CHECK (voiceHeading);
+}
+
+FM_TEST ("modui", "Indirect loops are refused on screen and explained (LFO 1 -> LFO 2 Rate while LFO 2 -> LFO 1 Rate)")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    e.edit ([] (Preset& p) {
+        clearRoutes (p);
+        auto& m = p.data.sound.matrix[0];
+        m.source = ModSource::LFO2; m.target = (int16_t) pc::lfo1Rate; m.depth = 0.2f; m.enabled = true;
+        p.data.sound.engine.lfo[0].sync = p.data.sound.engine.lfo[1].sync = false;
+    });
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::sourcesPage);
+    CHECK (! adv.canDropSource (pc::lfo2Rate, ModSource::LFO1));
+    CHECK (adv.canDropSource (pc::lfo2Rate, ModSource::ModWheel));
+    adv.dropSource (pc::lfo2Rate, ModSource::LFO1);
+    CHECK (ui::modui::usedRoutes (e.preset()) == 1);
+    // the same route arriving in data (a file) is kept, switched off, with the reason
+    Preset p = e.preset();
+    auto& m = p.data.sound.matrix[5];
+    m.source = ModSource::LFO1; m.target = (int16_t) pc::lfo2Rate; m.depth = 0.2f; m.enabled = true;
+    CHECK (ui::modui::routeProblem (p, {}, 5).startsWith ("Loop"));
+    CHECK (ui::modui::routeProblem (p, {}, 0).isEmpty());
+}
+
+FM_TEST ("modui", "Voice Sources page: the Voice LFO and Voice Mod Envelope settings, no chips, no scrolling at the smallest window")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    for (const auto size : { juce::Point<int> (1200, 800), juce::Point<int> (960, 660) })
+    {
+        e.ed->setSize (size.x, size.y);
+        pump();
+        e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::voicePage);
+        CHECK (! adv.sourceBar().isVisible());
+        CHECK (! hasViewport (adv));
+        CHECK (findShownButton (adv, "Retrigger") != nullptr); // the Voice LFO's (LFO 1 / 2 are on Global Sources)
+        CHECK (adv.modulationTab().voiceNowLabel().isVisible());
+        CHECK (adv.getLocalBounds().contains (adv.getLocalArea (&adv.modulationTab().voiceNowLabel(), adv.modulationTab().voiceNowLabel().getLocalBounds())));
+    }
+    auto* retrig = findShownButton (adv, "Retrigger");
+    if (retrig == nullptr) return;
+    const bool before = e.preset().data.sound.engine.voiceLfo.retrig;
+    retrig->triggerClick();
+    pump();
+    CHECK (e.preset().data.sound.engine.voiceLfo.retrig != before);
+}
+
+FM_TEST ("state", "Voice routes and the voice source settings restore from a project state to the same sound")
+{
+    const auto render = [] (FmlumeAudioProcessor& p) {
+        p.prepareToPlay (48000.0, 256);
+        juce::AudioBuffer<float> buffer (2, 256), all (2, 256 * 100);
+        for (int b = 0; b < 100; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 0) { midi.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 30), 0); midi.addEvent (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 120), 0); }
+            if (b == 70) { midi.addEvent (juce::MidiMessage::noteOff (1, 57), 0); midi.addEvent (juce::MidiMessage::noteOff (1, 64), 0); }
+            buffer.clear();
+            p.processBlock (buffer, midi);
+            for (int ch = 0; ch < 2; ++ch) all.copyFrom (ch, b * 256, buffer, ch, 0, 256);
+        }
+        return all;
+    };
+    FmlumeAudioProcessor a;
+    a.withModel ([] (PatchController& c) {
+        return c.edit ([] (Preset& p) {
+            clearRoutes (p);
+            const ModSource src[] = { ModSource::VoiceVelocity, ModSource::VoiceKeytrack, ModSource::VoiceLFO, ModSource::VoiceModEnv };
+            for (int j = 0; j < 4; ++j)
+            {
+                auto& m = p.data.sound.matrix[(size_t) (j * 4)];
+                m.source = src[j];
+                m.target = (int16_t) (j == 3 ? pc::filterCutoff : pc::op (j, kOpLevel));
+                m.depth = -0.2f;
+                m.enabled = true;
+            }
+            p.data.sound.engine.voiceLfo = { LfoShape::Triangle, false, 7.0f, 9, 0.3f, true };
+            p.data.sound.engine.voiceModEnv = { 0.05f, 0.4f, 0.2f, 0.3f };
+        });
+    });
+    juce::MemoryBlock state;
+    a.getStateInformation (state);
+    FmlumeAudioProcessor b;
+    b.setStateInformation (state.getData(), (int) state.getSize());
+    const auto pb = b.withModel ([] (PatchController& c) { return c.preset(); });
+    CHECK (pb.data.sound.matrix[8].source == ModSource::VoiceLFO && pb.data.sound.engine.voiceLfo.rateHz == 7.0f);
+    CHECK (pb.data.sound.engine.voiceModEnv.d == 0.4f);
+    const auto ra = render (a), rb = render (b);
+    double diff = 0.0, peak = 0.0;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < ra.getNumSamples(); ++i)
+        {
+            diff = std::max (diff, (double) std::fabs (ra.getSample (ch, i) - rb.getSample (ch, i)));
+            peak = std::max (peak, (double) std::fabs (ra.getSample (ch, i)));
+        }
+    CHECK (peak > 0.01);
+    CHECK (diff == 0.0);
 }

@@ -5,10 +5,11 @@
 
 namespace ui
 {
-// Advanced > Filter & Mod (D-081): three pages, so nothing scrolls at any window size.
-//   Sources: the filter, LFO 1 / 2, Mod Envelope 1 / 2 (their knobs are destinations: the source chips show here)
-//   Matrix:  the 16 routes
-//   Macros:  the macro assignments
+// Advanced > Filter & Mod (D-081, D-082): four pages, so nothing scrolls at any window size.
+//   Global Sources: the filter, LFO 1 / 2, Mod Envelope 1 / 2 (their knobs are destinations: the source chips show here)
+//   Voice Sources:  the Voice LFO and the Voice Mod Envelope (run for each note; no destinations on this page)
+//   Matrix:         the 16 routes
+//   Macros:         the macro assignments
 class ModulationTab final : public juce::Component
 {
 public:
@@ -18,7 +19,7 @@ public:
     void resized() override;
     void refresh (const fmlume::Preset&);
 
-    enum Page { sourcesPage, matrixPage, macrosPage, kNumPages };
+    enum Page { sourcesPage, voicePage, matrixPage, macrosPage, kNumPages };
     void showPage (int page);
     int page() const { return currentPage; }
     std::function<void()> onPageChanged;
@@ -30,6 +31,8 @@ private:
     struct LfoBox;
     struct MappingRow;
     struct Env2Knob;
+    struct PlainKnob;
+    struct VoiceLfoBox;
     void rebuildTargets (const fmlume::Preset&);
     Ctx& ctx;
     juce::TextButton pageButtons[kNumPages];
@@ -39,6 +42,11 @@ private:
     EnvelopeView envGraph, env2Graph;
     juce::OwnedArray<ModelKnob> envKnobs, filterKnobs;
     juce::OwnedArray<Env2Knob> env2Knobs;
+    // Voice Sources (D-082)
+    std::unique_ptr<VoiceLfoBox> voiceLfo;
+    EnvelopeView voiceEnvGraph;
+    juce::OwnedArray<PlainKnob> voiceEnvKnobs;
+    juce::Label voiceInfo, voiceNow;
     std::unique_ptr<BoundCombo> filterType;
     ModMatrixView matrixView;
     juce::ComboBox macroSelect;
@@ -47,6 +55,9 @@ private:
     juce::Label macroHint, macroRoutes;
     juce::String targetSignature, macroNameOwner;
     int selectedMacro = 0;
-    juce::Rectangle<int> lfoArea, envArea, env2Area, matrixArea, macroArea, filterArea;
+    juce::Rectangle<int> lfoArea, envArea, env2Area, matrixArea, macroArea, filterArea, voiceLfoArea, voiceEnvArea, voiceInfoArea;
+public:
+    void tickLive(); // the note the voice values are shown for (Voice Sources)
+    juce::Label& voiceNowLabel() { return voiceNow; }
 };
 } // namespace ui

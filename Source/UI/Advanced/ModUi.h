@@ -24,6 +24,15 @@ juce::String routeEffect (const fmlume::ModSlot&);
 ModelKnob::Ring ringRange (const fmlume::Preset&, int code);
 juce::String sourceName (fmlume::ModSource);
 juce::String shortSourceName (fmlume::ModSource);
+// Global / Voice (D-082): "Voice" when the route runs for each note, "Global" otherwise; and a short line that
+// says so ("each note by itself", "the newest note", "the same for every note").
+bool routeRunsPerVoice (const fmlume::ModSlot&);
+juce::String scopeText (const fmlume::ModSlot&);
+// The source groups of the chips and of the "Add modulation" menus.
+enum class SourceGroup { global, voice, macro };
+SourceGroup sourceGroup (fmlume::ModSource);
+juce::String sourceGroupName (SourceGroup);
+juce::String sourceTip (fmlume::ModSource); // what a source is (chips, menus)
 juce::String depthText (float depth); // "+25 %"
 // Destinations for a route: every Mod Matrix target of this sound, then the macros. Item id = code + 1.
 void fillDestinations (juce::ComboBox&, const fmlume::Preset&);
@@ -42,7 +51,7 @@ public:
     void refresh (const fmlume::Preset&);
     void tickLive();
     std::function<void (fmlume::ModSource, juce::Component&)> onChipClicked;
-    static constexpr int kHeight = 30;
+    static constexpr int kHeight = 38; // a caption for each group (Global, Voice, Macros) over the chips
     int numChips() const { return (int) chips.size(); }
     juce::Component& chip (int i);
     fmlume::ModSource chipSource (int i) const;
@@ -51,11 +60,12 @@ private:
     struct Chip;
     Ctx& ctx;
     std::vector<std::unique_ptr<Chip>> chips;
+    juce::Label groupLabel[3];
     juce::Label hint;
 };
 
-// The 16 routes. One row: On, Source, Destination, Amount, Polarity, Curve, remove, and what the route does
-// (or why it does nothing).
+// The 16 routes. One row: On, Source, Global / Voice, Destination, Amount, Polarity, Curve, remove, and what the
+// route does (or why it does nothing).
 class ModMatrixView final : public juce::Component
 {
 public:

@@ -99,9 +99,7 @@ Json engineJson (const EnginePatch& e)
     f.set ("resonance", e.filter.resonance);
     f.set ("drive", e.filter.drive);
     j.set ("filter", std::move (f));
-    Json lfos = Json::array();
-    for (auto& l : e.lfo)
-    {
+    const auto lfoJson = [] (const LFOState& l) {
         Json o = Json::object();
         o.set ("shape", kLfoShapes[(int) l.shape]);
         o.set ("sync", l.sync);
@@ -109,8 +107,10 @@ Json engineJson (const EnginePatch& e)
         o.set ("division", syncDivName (l.syncDiv));
         o.set ("phase", l.phase);
         o.set ("retrig", l.retrig);
-        lfos.push (std::move (o));
-    }
+        return o;
+    };
+    Json lfos = Json::array();
+    for (auto& l : e.lfo) lfos.push (lfoJson (l));
     j.set ("lfo", std::move (lfos));
     j.set ("modEnv", adsrJson (e.modEnv));
     // Mod Envelope 2 (0.2.0, D-081): written only when it differs from the default, so a sound that does not
@@ -118,6 +118,16 @@ Json engineJson (const EnginePatch& e)
     const ADSR def2 {};
     if (e.modEnv2.a != def2.a || e.modEnv2.d != def2.d || e.modEnv2.s != def2.s || e.modEnv2.r != def2.r)
         j.set ("modEnv2", adsrJson (e.modEnv2));
+    // Voice LFO and Voice Mod Envelope (0.2.0, D-082): the same rule (written only when changed from the default).
+    const EnginePatch defaults {};
+    const auto& vl = e.voiceLfo;
+    const auto& dl = defaults.voiceLfo;
+    if (vl.shape != dl.shape || vl.sync != dl.sync || vl.rateHz != dl.rateHz || vl.syncDiv != dl.syncDiv || vl.phase != dl.phase || vl.retrig != dl.retrig)
+        j.set ("voiceLfo", lfoJson (vl));
+    const auto& ve = e.voiceModEnv;
+    const auto& de = defaults.voiceModEnv;
+    if (ve.a != de.a || ve.d != de.d || ve.s != de.s || ve.r != de.r)
+        j.set ("voiceModEnv", adsrJson (ve));
     j.set ("pitchBendRange", e.pitchBendRange);
     return j;
 }
@@ -327,12 +337,7 @@ void readEngine (Reader& r, const Json& j, const std::string& path, EnginePatch&
         r.num (*f, "resonance", p, e.filter.resonance);
         r.num (*f, "drive", p, e.filter.drive);
     }
-    if (const Json* lfos = r.array (j, "lfo", path, 2))
-        for (int i = 0; i < 2 && r.ok(); ++i)
-        {
-            const std::string p = path + ".lfo[" + std::to_string (i) + "]";
-            const Json& o = lfos->items[(size_t) i];
-            auto& l = e.lfo[(size_t) i];
+    const auto readLfo = [&r] (const Json& o, const std::string& p, LFOState& l) {
             r.enumeration (o, "shape", p, kLfoShapes, l.shape);
             r.boolean (o, "sync", p, l.sync);
             r.num (o, "rateHz", p, l.rateHz);
@@ -345,9 +350,16 @@ void readEngine (Reader& r, const Json& j, const std::string& path, EnginePatch&
             }
             r.num (o, "phase", p, l.phase);
             r.boolean (o, "retrig", p, l.retrig);
-        }
+    };
+    if (const Json* lfos = r.array (j, "lfo", path, 2))
+        for (int i = 0; i < 2 && r.ok(); ++i)
+            readLfo (lfos->items[(size_t) i], path + ".lfo[" + std::to_string (i) + "]", e.lfo[(size_t) i]);
     readAdsr (r, j, "modEnv", path, e.modEnv);
     if (j.find ("modEnv2") != nullptr) readAdsr (r, j, "modEnv2", path, e.modEnv2); // optional (0.2.0)
+    // optional (0.2.0, D-082)
+    if (j.find ("voiceLfo") != nullptr)
+        if (const Json* vl = r.object (j, "voiceLfo", path)) readLfo (*vl, path + ".voiceLfo", e.voiceLfo);
+    if (j.find ("voiceModEnv") != nullptr) readAdsr (r, j, "voiceModEnv", path, e.voiceModEnv);
     r.num (j, "pitchBendRange", path, e.pitchBendRange);
 }
 

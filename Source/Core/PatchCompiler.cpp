@@ -120,6 +120,15 @@ std::string validateEngine (const EnginePatch& e, const char* path)
         || ! inRange (e.modEnv.s, 0.0f, 1.0f) || ! inRange (e.modEnv.r, 0.001f, 40.0f)) return s + ".modEnv: out of range";
     if (! inRange (e.modEnv2.a, 0.001f, 20.0f) || ! inRange (e.modEnv2.d, 0.001f, 30.0f)
         || ! inRange (e.modEnv2.s, 0.0f, 1.0f) || ! inRange (e.modEnv2.r, 0.001f, 40.0f)) return s + ".modEnv2: out of range";
+    {
+        const auto& l = e.voiceLfo;
+        if ((int) l.shape >= (int) LfoShape::Count) return s + ".voiceLfo: bad shape";
+        if (! inRange (l.rateHz, 0.02f, 20.0f)) return s + ".voiceLfo.rate: out of range";
+        if (l.syncDiv >= kNumSyncDivs) return s + ".voiceLfo.division: out of range";
+        if (! inRange (l.phase, 0.0f, 1.0f)) return s + ".voiceLfo.phase: out of range";
+    }
+    if (! inRange (e.voiceModEnv.a, 0.001f, 20.0f) || ! inRange (e.voiceModEnv.d, 0.001f, 30.0f)
+        || ! inRange (e.voiceModEnv.s, 0.0f, 1.0f) || ! inRange (e.voiceModEnv.r, 0.001f, 40.0f)) return s + ".voiceModEnv: out of range";
     if (! inRange (e.pitchBendRange, 1.0f, 24.0f)) return s + ".pitchBendRange: out of range";
     return {};
 }
@@ -240,13 +249,23 @@ int sanitizeTargets (PatchData& d, std::vector<std::string>* warnings)
         if (! m.enabled) continue;
         const bool bad = m.source == ModSource::None || m.target < 0 || ! isRouteTarget (m.target)
                       || (! pc::isMacroDest (m.target) && ! paramExists (d, m.target));
-        if (bad || isRouteLoop (m.source, m.target))
+        if (bad)
         {
             m.enabled = false;
             ++count;
-            if (warnings) warnings->push_back (std::string ("matrix[") + std::to_string (i) + "]: "
-                                               + (bad ? "target/source undefined, slot disabled" : "a loop (a macro modulating a macro, an LFO its own rate), slot disabled"));
+            if (warnings) warnings->push_back (std::string ("matrix[") + std::to_string (i) + "]: target/source undefined, slot disabled");
         }
+    }
+    // Loops, direct and through other routes or macro assignments (D-081, D-082): the route that closes one is off.
+    bool loops[kNumModRoutes];
+    findRouteLoops (s, loops);
+    for (int i = 0; i < kNumModRoutes; ++i)
+    {
+        auto& m = s.matrix[(size_t) i];
+        if (! m.enabled || ! loops[i]) continue;
+        m.enabled = false;
+        ++count;
+        if (warnings) warnings->push_back (std::string ("matrix[") + std::to_string (i) + "]: a loop (the destination feeds back into the source), slot disabled");
     }
     for (int i = 0; i < kNumMacros; ++i)
     {

@@ -275,6 +275,15 @@ struct SnapshotApp final : public juce::JUCEApplication
                     set (9, ModSource::ModWheel, pc::op (5, kOpLevel), 0.4f);         // an operator that is off
                     set (10, ModSource::Keytrack, pc::lfo1Rate, 0.2f, RoutePolarity::Auto, false); // switched off
                     p.data.sound.engine.modEnv2 = { 0.6f, 1.2f, 0.4f, 0.8f };
+                    // voice sources (D-082): per note into operators / pitch, the newest note into the filter
+                    set (0, ModSource::VoiceVelocity, pc::op (1, kOpLevel), -0.4f);
+                    set (6, ModSource::VoiceModEnv, pc::op (0, kOpRatio), 0.03f);
+                    set (11, ModSource::VoiceLFO, pc::pitch, 0.02f, RoutePolarity::Bipolar);
+                    set (12, ModSource::VoiceKeytrack, pc::filterRes, 0.3f);
+                    set (13, ModSource::LFO2, pc::lfo1Rate, 0.2f);
+                    set (14, ModSource::LFO1, pc::lfo2Rate, 0.2f);                    // closes a loop through route 14: refused
+                    p.data.sound.engine.voiceLfo = { LfoShape::Triangle, false, 5.5f, 9, 0.0f, true };
+                    p.data.sound.engine.voiceModEnv = { 0.002f, 0.35f, 0.1f, 0.4f };
                 });
             });
             // a held note, so the audio thread writes the values the rings show
@@ -283,6 +292,7 @@ struct SnapshotApp final : public juce::JUCEApplication
             {
                 juce::MidiBuffer midi;
                 if (b == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+                if (b == 10) midi.addEvent (juce::MidiMessage::noteOn (1, 67, (juce::uint8) 70), 0);
                 buffer.clear();
                 processor->processBlock (buffer, midi);
             }
@@ -297,7 +307,7 @@ struct SnapshotApp final : public juce::JUCEApplication
                 pump(); adv.tickLive(); pump();
                 save (*ed, dir.getChildFile ("mod_operators" + suffix + ".png"));
                 adv.tabs.setCurrentTabIndex (ui::AdvancedPage::filterModTab);
-                static const char* const names[] = { "sources", "matrix", "macros" };
+                static const char* const names[] = { "sources", "voice", "matrix", "macros" };
                 for (int page = 0; page < ui::ModulationTab::kNumPages; ++page)
                 {
                     adv.modulationTab().showPage (page);

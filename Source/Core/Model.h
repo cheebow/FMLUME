@@ -38,6 +38,11 @@ enum class Polarity : uint8_t { Bipolar, Unipolar, Count };
 enum class ModSource : uint8_t { None, LFO1, LFO2, ModEnv, Velocity, Keytrack, ModWheel, Aftertouch,
                                  Macro1, Macro2, Macro3, Macro4, Macro5, Macro6, Macro7, Macro8,
                                  ModEnv2, // added in 0.2.0 (D-081): new values go at the end, files store names
+                                 // Voice sources (0.2.0, D-082): computed for each note. Into an operator, FM amount or
+                                 // pitch destination they act on each voice; into any other destination they read the
+                                 // newest sounding note (PS-002 R6). Velocity / Keytrack above keep their meaning
+                                 // (the last note, for every voice).
+                                 VoiceVelocity, VoiceKeytrack, VoiceLFO, VoiceModEnv,
                                  Count };
 // How a route reads its source (D-081). Auto: the source's own range, exactly as before 0.2.0 (LFOs and
 // Key Track -1..1, the others 0..1). Unipolar: 0..1. Bipolar: -1..1.
@@ -120,6 +125,11 @@ struct EnginePatch
     std::array<LFOState, 2> lfo {};
     ADSR modEnv;
     ADSR modEnv2; // Mod Envelope 2 (0.2.0, D-081): global like Mod Envelope 1, a source only
+    // Voice LFO and Voice Mod Envelope (0.2.0, D-082): one of each, run for every note. Plain data (no parameter
+    // codes): not destinations, so they cannot form a loop. `retrig` is the Trigger (on: every note starts at
+    // `phase`; off = Free: a note starts where a running clock is, which follows the host's beat while it plays).
+    LFOState voiceLfo { LfoShape::Sine, false, 5.0f, 9, 0.0f, true };
+    ADSR voiceModEnv { 0.001f, 0.3f, 0.0f, 0.3f };
     float pitchBendRange = 2.0f;
 };
 

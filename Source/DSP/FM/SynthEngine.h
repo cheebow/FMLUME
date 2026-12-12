@@ -67,6 +67,8 @@ public:
     float getLiveDelta (int code) const { return code >= 0 && code < pc::total ? liveDelta[code].load (std::memory_order_relaxed) : 0.0f; }
     float getLiveMacro (int macro) const { return macro >= 0 && macro < kNumMacros ? liveMacro[macro].load (std::memory_order_relaxed) : 0.5f; }
     float getLiveSource (ModSource s) const { return (int) s > 0 && (int) s < (int) ModSource::Count ? liveSource[(int) s].load (std::memory_order_relaxed) : 0.0f; }
+    // The note whose voice values are shown (the newest sounding note, PS-002 R6), -1 when none sounds (D-082).
+    int getLiveVoiceNote() const { return liveVoiceNote.load (std::memory_order_relaxed); }
 
 private:
     struct Impl;
@@ -80,5 +82,6 @@ private:
     std::atomic<float> liveDelta[pc::total] {};
     std::atomic<float> liveMacro[kNumMacros] {};
     std::atomic<float> liveSource[(int) ModSource::Count] {};
+    std::atomic<int> liveVoiceNote { -1 };
 };
 } // namespace fmlume

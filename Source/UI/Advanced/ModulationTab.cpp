@@ -252,14 +252,107 @@ struct ModulationTab::Env2Knob final : public Knob
     bool updating = false;
 };
 
-ModulationTab::ModulationTab (Ctx& c)
-    : ctx (c), envGraph (c, EnvelopeView::Source::ModEnvelope), env2Graph (c, EnvelopeView::Source::ModEnvelope2), matrixView (c)
+// A knob over a plain value with no parameter code (the Voice LFO rate, the Voice Mod Envelope), scaled and shown
+// like the parameter `code` (same range) (D-082).
+struct ModulationTab::PlainKnob final : public Knob
 {
-    // sub-pages: the sources (and the filter, whose knobs are destinations), the 16 routes, the macro assignments
-    static const char* const pageNames[kNumPages] = { "Sources", "Matrix", "Macros" };
+    PlainKnob (Ctx& c, int scaleCode, const juce::String& caption, const juce::String& tip,
+               std::function<float (const Preset&)> getter, std::function<void (Preset&, float)> setter)
+        : Knob (caption), ctx (c), code (scaleCode), get (std::move (getter)), set (std::move (setter))
+    {
+        slider.setRange (0.0, 1.0, 0.0);
+        slider.textFromValueFunction = [this] (double v) { return juce::String (formatParamValue (code, fromNorm (paramDesc (code), (float) v))); };
+        setTypedValueRule (slider, paramDesc (code).unit, [this] (double v) {
+            const auto& d = paramDesc (code);
+            return (double) toNorm (d, (float) juce::jlimit ((double) d.min, (double) d.max, v));
+        });
+        slider.setTooltip (tip);
+        slider.onValueChange = [this] {
+            if (updating) return;
+            const float v = fromNorm (paramDesc (code), (float) slider.getValue());
+            ctx.edit ([this, v] (Preset& p) { set (p, v); });
+        };
+    }
+    void setDefault (float v) { slider.onReset = [this, v] { slider.setValue (toNorm (paramDesc (code), v), juce::sendNotificationSync); }; }
+    void refresh (const Preset& p)
+    {
+        if (slider.isMouseButtonDown()) return;
+        updating = true;
+        slider.setValue (toNorm (paramDesc (code), get (p)), juce::dontSendNotification);
+        slider.updateText();
+        updating = false;
+    }
+    Ctx& ctx;
+    int code;
+    std::function<float (const Preset&)> get;
+    std::function<void (Preset&, float)> set;
+    bool updating = false;
+};
+
+// The Voice LFO (D-082): like LFO 1 / 2, but it runs for each note. Its Rate is not a destination.
+struct ModulationTab::VoiceLfoBox final : public juce::Component
+{
+    static LFOState& lfo (Preset& p) { return p.data.sound.engine.voiceLfo; }
+    static const LFOState& lfo (const Preset& p) { return p.data.sound.engine.voiceLfo; }
+    explicit VoiceLfoBox (Ctx& c)
+        : shape (c, "Voice LFO shape", labels::list (labels::lfoShape),
+                 [] (const Preset& p) { return (int) lfo (p).shape; }, [] (Preset& p, int v) { lfo (p).shape = (LfoShape) v; }),
+          division (c, "Tempo division", divisionNames (0, kNumSyncDivs - 1),
+                    [] (const Preset& p) { return (int) lfo (p).syncDiv; }, [] (Preset& p, int v) { lfo (p).syncDiv = (uint8_t) v; }),
+          sync (c, "Tempo sync", "Lock the Voice LFO rate to the host tempo",
+                [] (const Preset& p) { return lfo (p).sync; }, [] (Preset& p, bool v) { lfo (p).sync = v; }),
+          retrig (c, "Retrigger", "On: every note starts its Voice LFO at the start phase. Off (Free): a note starts where a running clock is "
+                                  "(with Tempo sync while the host plays: on the host's beat), so the notes of a chord move together",
+                  [] (const Preset& p) { return lfo (p).retrig; }, [] (Preset& p, bool v) { lfo (p).retrig = v; }),
+          rate (c, pc::lfo1Rate, "Rate", "Voice LFO rate (each note runs its own LFO at this rate)",
+                [] (const Preset& p) { return lfo (p).rateHz; }, [] (Preset& p, float v) { lfo (p).rateHz = v; }),
+          phase (c, "Start phase", 0.0f, 1.0f, 0.01f, 0.0f, "",
+                 [] (const Preset& p) { return lfo (p).phase; }, [] (Preset& p, float v) { lfo (p).phase = v; })
+    {
+        rate.setDefault (EnginePatch {}.voiceLfo.rateHz);
+        for (auto* comp : std::initializer_list<juce::Component*> { &shape, &division, &sync, &retrig, &rate, &phase }) addAndMakeVisible (comp);
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        rate.setBounds (r.removeFromLeft (juce::jmin (110, r.getWidth() / 4)).withSizeKeepingCentre (juce::jmin (110, r.getWidth() / 4), juce::jmin (r.getHeight(), 120)).withY (r.getY()));
+        r.removeFromLeft (8);
+        const int rowH = juce::jmin (30, r.getHeight() / 4);
+        auto row = r.removeFromTop (rowH);
+        shape.setBounds (row.removeFromLeft (row.getWidth() / 2).reduced (1, 2));
+        division.setBounds (row.reduced (1, 2));
+        r.removeFromTop (4);
+        row = r.removeFromTop (rowH);
+        sync.setBounds (row.removeFromLeft (row.getWidth() / 2));
+        retrig.setBounds (row);
+        r.removeFromTop (4);
+        phase.setBounds (r.removeFromTop (rowH));
+    }
+    void refresh (const Preset& p)
+    {
+        shape.refreshFrom (p); division.refreshFrom (p); sync.refreshFrom (p); retrig.refreshFrom (p); phase.refreshFrom (p);
+        rate.refresh (p);
+        const bool synced = sync.getToggleState();
+        division.setEnabled (synced);
+        rate.setAlpha (synced ? 0.4f : 1.0f);
+    }
+    BoundCombo shape, division;
+    BoundToggle sync, retrig;
+    PlainKnob rate;
+    BoundSlider phase;
+};
+
+ModulationTab::ModulationTab (Ctx& c)
+    : ctx (c), envGraph (c, EnvelopeView::Source::ModEnvelope), env2Graph (c, EnvelopeView::Source::ModEnvelope2),
+      voiceEnvGraph (c, EnvelopeView::Source::VoiceModEnvelope), matrixView (c)
+{
+    // sub-pages: the global sources (and the filter, whose knobs are destinations), the voice sources, the 16 routes,
+    // the macro assignments
+    static const char* const pageNames[kNumPages] = { "Global Sources", "Voice Sources", "Matrix", "Macros" };
     static const char* const pageTips[kNumPages] = {
-        "The filter, the two LFOs and the two mod envelopes. Drag a source chip (bottom) onto a knob to modulate it.",
-        "All 16 routes: source, destination, amount, polarity, curve, and why a route does nothing.",
+        "Global sources (one value for every note): the filter, the two LFOs and the two mod envelopes. Drag a source chip (bottom) onto a knob to modulate it.",
+        "Voice sources (each note has its own): the Voice LFO and the Voice Mod Envelope. Use them from the chips on the Operators page, or in the Matrix.",
+        "All 16 routes: source, Global / Voice, destination, amount, polarity, curve, and why a route does nothing.",
         "What each macro moves (its assignments). Routes can move macros too: see Matrix." };
     for (int i = 0; i < kNumPages; ++i)
     {
@@ -290,6 +383,33 @@ ModulationTab::ModulationTab (Ctx& c)
     addChildComponent (*filterType);
     static const char* const filterNames[3] = { "Cutoff", "Resonance", "Drive" };
     for (int i = 0; i < 3; ++i) addChildComponent (filterKnobs.add (new ModelKnob (ctx, pc::filterCutoff + i, filterNames[i])));
+
+    // Voice Sources
+    voiceLfo = std::make_unique<VoiceLfoBox> (ctx);
+    addChildComponent (*voiceLfo);
+    addChildComponent (voiceEnvGraph);
+    for (int i = 0; i < 4; ++i)
+    {
+        const int field = i;
+        auto ref = [field] (ADSR& e) -> float& { return field == 0 ? e.a : field == 1 ? e.d : field == 2 ? e.s : e.r; };
+        auto* k = voiceEnvKnobs.add (new PlainKnob (ctx, pc::modEnvA + i, envNames[i], "Voice Mod Envelope " + juce::String (envNames[i]),
+                                                   [ref] (const Preset& p) { ADSR e = p.data.sound.engine.voiceModEnv; return ref (e); },
+                                                   [ref] (Preset& p, float v) { ref (p.data.sound.engine.voiceModEnv) = v; }));
+        ADSR def = EnginePatch {}.voiceModEnv;
+        k->setDefault (ref (def));
+        addChildComponent (k);
+    }
+    styleLabel (voiceInfo, 12.5f, col::text, juce::Justification::topLeft);
+    voiceInfo.setText ("Voice sources have a value for each note: Voice Velocity and Voice Key Track (that note's velocity and key), "
+                       "the Voice LFO (one per note) and the Voice Mod Envelope (starts with each note, releases with it).\n"
+                       "Into an operator's Level, Ratio, Fixed Hz, Detune, Feedback or Output, an FM amount or Pitch, a route acts on each note by itself "
+                       "(Matrix: Voice). Into the filter, effects, LFO rates, Pan, Level or a macro it reads the newest sounding note (Matrix: Global).\n"
+                       "Velocity and Key Track in the Global group are the last note's values, for every note, as before.",
+                       juce::dontSendNotification);
+    addChildComponent (voiceInfo);
+    styleLabel (voiceNow, 12.5f, col::good, juce::Justification::centredLeft);
+    voiceNow.setTooltip ("The rings and the chips show the voice values of this note: the newest sounding note.");
+    addChildComponent (voiceNow);
 
     // Matrix
     addChildComponent (matrixView);
@@ -332,7 +452,12 @@ void ModulationTab::showPage (int page)
     for (int i = 0; i < kNumPages; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
     const bool changed = page != currentPage;
     currentPage = page;
-    const bool src = page == sourcesPage, mat = page == matrixPage, mac = page == macrosPage;
+    const bool src = page == sourcesPage, voice = page == voicePage, mat = page == matrixPage, mac = page == macrosPage;
+    voiceLfo->setVisible (voice);
+    voiceEnvGraph.setVisible (voice);
+    for (auto* k : voiceEnvKnobs) k->setVisible (voice);
+    voiceInfo.setVisible (voice);
+    voiceNow.setVisible (voice);
     envGraph.setVisible (src);
     env2Graph.setVisible (src);
     for (auto& l : lfos) l->setVisible (src);
@@ -361,6 +486,12 @@ void ModulationTab::paint (juce::Graphics& g)
         paintPanel (g, envArea, "Mod Envelope 1");
         paintPanel (g, env2Area, "Mod Envelope 2");
     }
+    else if (currentPage == voicePage)
+    {
+        paintPanel (g, voiceLfoArea, "Voice LFO");
+        paintPanel (g, voiceEnvArea, "Voice Mod Envelope");
+        paintPanel (g, voiceInfoArea, "Voice Modulation");
+    }
     else if (currentPage == matrixPage) paintPanel (g, matrixArea, "Mod Matrix");
     else
     {
@@ -385,11 +516,11 @@ void ModulationTab::resized()
 {
     auto r = getLocalBounds().reduced (8);
     auto bar = r.removeFromTop (kPageBarHeight);
-    for (int i = 0; i < kNumPages; ++i) pageButtons[i].setBounds (bar.removeFromLeft (110).reduced (0, 2));
+    for (int i = 0; i < kNumPages; ++i) pageButtons[i].setBounds (bar.removeFromLeft (i < 2 ? 132 : 100).reduced (0, 2));
     bar.removeFromLeft (12);
     pageInfo.setBounds (bar);
     r.removeFromTop (6);
-    filterArea = lfoArea = envArea = env2Area = matrixArea = macroArea = {};
+    filterArea = lfoArea = envArea = env2Area = matrixArea = macroArea = voiceLfoArea = voiceEnvArea = voiceInfoArea = {};
 
     if (currentPage == sourcesPage)
     {
@@ -434,6 +565,26 @@ void ModulationTab::resized()
         };
         layoutEnv (envArea, envGraph, { envKnobs.begin(), envKnobs.end() });
         layoutEnv (env2Area, env2Graph, { env2Knobs.begin(), env2Knobs.end() });
+    }
+    else if (currentPage == voicePage)
+    {
+        // top: Voice LFO | Voice Mod Envelope; bottom: what voice modulation is, and which note is shown
+        auto top = r.removeFromTop (juce::jlimit (190, 300, r.getHeight() * 56 / 100));
+        r.removeFromTop (8);
+        voiceLfoArea = top.removeFromLeft ((top.getWidth() - 8) / 2);
+        top.removeFromLeft (8);
+        voiceEnvArea = top;
+        voiceInfoArea = r;
+        voiceLfo->setBounds (voiceLfoArea.reduced (12).withTrimmedTop (24));
+        auto e = voiceEnvArea.reduced (8).withTrimmedTop (24);
+        auto knobRow = e.removeFromBottom (juce::jlimit (64, 92, e.getHeight() * 46 / 100));
+        e.removeFromBottom (4);
+        voiceEnvGraph.setBounds (e);
+        const int kw = knobRow.getWidth() / 4;
+        for (auto* k : voiceEnvKnobs) k->setBounds (knobRow.removeFromLeft (kw));
+        auto info = voiceInfoArea.reduced (14).withTrimmedTop (22);
+        voiceNow.setBounds (info.removeFromBottom (22));
+        voiceInfo.setBounds (info);
     }
     else if (currentPage == matrixPage)
     {
@@ -484,6 +635,21 @@ void ModulationTab::refresh (const Preset& p)
         for (auto* k : filterKnobs) { k->refresh(); k->setAlpha (filterOn || k->getCode() == pc::filterDrive ? 1.0f : 0.45f); }
         pageInfo.setText ({}, juce::dontSendNotification);
     }
+    else if (currentPage == voicePage)
+    {
+        voiceLfo->refresh (p);
+        voiceEnvGraph.refresh (p);
+        for (auto* k : voiceEnvKnobs) k->refresh (p);
+        int perVoice = 0, newest = 0;
+        for (const auto& m : p.data.sound.matrix)
+        {
+            if (modui::routeIsEmpty (m) || ! modSourceIsVoice (m.source) || m.target < 0) continue;
+            (modui::routeRunsPerVoice (m) ? perVoice : newest)++;
+        }
+        pageInfo.setText (juce::String (perVoice) + " route" + (perVoice == 1 ? "" : "s") + " for each note, " + juce::String (newest)
+                              + " reading the newest note.", juce::dontSendNotification);
+        tickLive();
+    }
     else if (currentPage == matrixPage)
     {
         matrixView.refresh (p);
@@ -512,5 +678,13 @@ void ModulationTab::refresh (const Preset& p)
         macroRoutes.setText (into.isEmpty() ? juce::String ("No route moves this macro.") : "Moved by: " + into.joinIntoString (", "), juce::dontSendNotification);
         pageInfo.setText ({}, juce::dontSendNotification);
     }
+}
+void ModulationTab::tickLive()
+{
+    if (currentPage != voicePage) return;
+    const int note = ctx.proc.getLiveVoiceNote();
+    const juce::String text = note < 0 ? juce::String ("Shown: no note is sounding (the rings keep the last note's values)")
+                                       : "Shown: the newest sounding note, " + juce::MidiMessage::getMidiNoteName (note, true, true, 3); // as the keyboard names it
+    if (voiceNow.getText() != text) voiceNow.setText (text, juce::dontSendNotification);
 }
 } // namespace ui

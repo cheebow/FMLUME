@@ -26,8 +26,29 @@ bool macroDoesSomething (const Preset& p, int macro)
 }
 
 void addDestinationItems (const Preset& p, const std::function<void (const juce::String&)>& heading,
-                          const std::function<void (int code, const juce::String& name)>& item)
+                          const std::function<void (int code, const juce::String& name)>& item, ModSource source = ModSource::None)
 {
+    // a voice source: the per-note destinations first (marked), then the others (the newest note)
+    if (modSourceIsVoice (source))
+    {
+        auto voiceSection = [&] (const juce::String& name, int from, int to, bool perVoice) {
+            bool header = false;
+            for (int c = from; c < to; ++c)
+            {
+                if (! isModTarget (c) || ! targetAvailable (p, c) || isVoiceTarget (c) != perVoice) continue;
+                if (! header) { heading (name); header = true; }
+                item (c, paramDisplayName (c));
+            }
+        };
+        voiceSection ("Each note by itself: FM amounts", pc::edgeBase, pc::filterCutoff, true);
+        for (int k = 0; k < kNumOps; ++k) voiceSection ("Each note by itself: Operator " + juce::String (k + 1), pc::op (k, 0), pc::op (k + 1, 0), true);
+        voiceSection ("Each note by itself: Pitch", pc::pitch, pc::pitch + 1, true);
+        voiceSection ("The newest note: filter / global", pc::filterCutoff, pc::matrixDepthBase, false);
+        voiceSection ("The newest note: effects", pc::fxBase, pc::fxEnd, false);
+        heading ("The newest note: macros");
+        for (int i = 0; i < kNumMacros; ++i) item (pc::macroDest (i), "Macro " + juce::String (i + 1));
+        return;
+    }
     auto section = [&] (const juce::String& name, int from, int to) {
         bool header = false;
         for (int c = from; c < to; ++c)
@@ -75,7 +96,7 @@ bool targetAvailable (const Preset& p, int c)
 
 bool canRoute (const Preset& p, ModSource s, int code)
 {
-    return s != ModSource::None && (int) s < (int) ModSource::Count && targetAvailable (p, code) && ! isRouteLoop (s, code);
+    return s != ModSource::None && (int) s < (int) ModSource::Count && targetAvailable (p, code) && ! routeWouldLoop (p.data.sound, s, code);
 }
 
 int addRoute (Preset& p, ModSource s, int code, float depth)
@@ -106,10 +127,51 @@ juce::String shortSourceName (ModSource s)
         case ModSource::Keytrack: return "Key";
         case ModSource::ModWheel: return "Wheel";
         case ModSource::Aftertouch: return "AT";
+        case ModSource::VoiceVelocity: return "Vel";
+        case ModSource::VoiceKeytrack: return "Key";
+        case ModSource::VoiceLFO: return "LFO";
+        case ModSource::VoiceModEnv: return "Env";
         default: break;
     }
     if (modSourceIsMacro (s)) return "M" + juce::String ((int) s - (int) ModSource::Macro1 + 1);
     return "-";
+}
+
+bool routeRunsPerVoice (const ModSlot& m) { return m.target >= 0 && routeIsPerVoice (m.source, m.target); }
+
+juce::String scopeText (const ModSlot& m)
+{
+    if (routeRunsPerVoice (m)) return "each note by itself";
+    if (modSourceIsVoice (m.source) && m.target >= 0) return "the newest note";
+    return {};
+}
+
+SourceGroup sourceGroup (ModSource s)
+{
+    if (modSourceIsVoice (s)) return SourceGroup::voice;
+    if (modSourceIsMacro (s)) return SourceGroup::macro;
+    return SourceGroup::global;
+}
+
+juce::String sourceGroupName (SourceGroup g)
+{
+    return g == SourceGroup::voice ? "Voice (each note)" : g == SourceGroup::macro ? "Macros" : "Global (all notes)";
+}
+
+juce::String sourceTip (ModSource s)
+{
+    switch (s)
+    {
+        case ModSource::Velocity: return "Velocity (global): the last note's velocity, the same for every sounding note.";
+        case ModSource::Keytrack: return "Key Track (global): the last note's key (middle C = 0), the same for every sounding note.";
+        case ModSource::VoiceVelocity: return "Voice Velocity: each note's own velocity. Into an operator, an FM amount or Pitch it acts on each note by itself; elsewhere it reads the newest note.";
+        case ModSource::VoiceKeytrack: return "Voice Key Track: each note's own key (middle C = 0, -1 to +1). Per note into an operator, an FM amount or Pitch; elsewhere the newest note.";
+        case ModSource::VoiceLFO: return "Voice LFO: an LFO that runs for each note (settings in Filter & Mod > Voice). Per note into an operator, an FM amount or Pitch; elsewhere the newest note.";
+        case ModSource::VoiceModEnv: return "Voice Mod Envelope: an envelope that starts with each note (settings in Filter & Mod > Voice). Per note into an operator, an FM amount or Pitch; elsewhere the newest note.";
+        default: break;
+    }
+    if (modSourceIsMacro (s)) return sourceName (s) + " (global): the macro's value, after the routes that move it.";
+    return sourceName (s) + " (global): one value for every sounding note.";
 }
 
 juce::String depthText (float depth)
@@ -122,7 +184,9 @@ juce::String routeEffect (const ModSlot& m)
 {
     const int pct = juce::roundToInt (std::fabs (m.depth) * 100.0f);
     const juce::String sign = readsBipolar (m) ? juce::String::fromUTF8 ("\xc2\xb1") : (m.depth < 0.0f ? "-" : "+");
-    return sign + juce::String (pct) + (pc::isMacroDest (m.target) ? " % of the macro" : " % of the range");
+    // the Scope column says Voice / Global; a voice source on the global side also says which note it reads
+    const bool newest = modSourceIsVoice (m.source) && ! routeRunsPerVoice (m);
+    return sign + juce::String (pct) + (pc::isMacroDest (m.target) ? " % of the macro" : " % of the range") + (newest ? ", newest note" : "");
 }
 
 juce::String routeProblem (const Preset& p, const HostParams& host, int j)
@@ -132,6 +196,11 @@ juce::String routeProblem (const Preset& p, const HostParams& host, int j)
     // a loop first: the model switches such a route off, and "Off" alone would not say why
     if (pc::isMacroDest (m.target) && modSourceIsMacro (m.source)) return "Loop: a macro cannot modulate a macro";
     if (isRouteLoop (m.source, m.target)) return "Loop: an LFO cannot modulate its own rate";
+    {
+        bool loops[kNumModRoutes];
+        findRouteLoops (p.data.sound, loops);
+        if (loops[j]) return "Loop: comes back to its own source"; // through another route or a macro (the guide explains)
+    }
     if (! m.enabled) return "Off";
     if (m.source == ModSource::None) return "Choose a source";
     if (m.target < 0) return "Choose a destination";
@@ -199,7 +268,7 @@ juce::PopupMenu destinationMenu (const Preset& p, ModSource s)
     const bool full = freeRoute (p) < 0;
     menu.addSectionHeader (full ? "All 16 routes are in use" : sourceName (s) + " modulates ...");
     addDestinationItems (p, [&menu] (const juce::String& h) { menu.addSectionHeader (h); },
-                         [&] (int c, const juce::String& name) { menu.addItem (c + 1, name, ! full && canRoute (p, s, c)); });
+                         [&] (int c, const juce::String& name) { menu.addItem (c + 1, name, ! full && canRoute (p, s, c)); }, s);
     return menu;
 }
 } // namespace modui
@@ -209,21 +278,24 @@ struct ModSourceBar::Chip final : public juce::Component, public juce::SettableT
 {
     Chip (ModSourceBar& o, ModSource s) : owner (o), source (s)
     {
-        setTooltip (modui::sourceName (s) + ": drag onto a knob to modulate it, or click for a list of destinations.");
+        setTooltip (modui::sourceTip (s) + " Drag onto a knob to modulate it, or click for a list of destinations.");
         setMouseCursor (juce::MouseCursor::DraggingHandCursor);
     }
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (1.5f, 3.0f);
+        // the group's colour (Global: cyan, Voice: green, Macros: violet), also on the live bar
+        const auto group = modui::sourceGroup (source);
+        const juce::Colour tone = group == modui::SourceGroup::voice ? col::good : group == modui::SourceGroup::macro ? col::violet : col::accent;
         g.setColour (used ? col::panelHi : col::panel);
         g.fillRoundedRectangle (r, 5.0f);
-        g.setColour (used ? col::accent : col::outline);
+        g.setColour (used ? tone : (group == modui::SourceGroup::voice ? col::good.withAlpha (0.45f) : col::outline));
         g.drawRoundedRectangle (r, 5.0f, used ? 1.4f : 1.0f);
         // live value: a thin bar along the bottom
         auto bar = r.reduced (4.0f, 0.0f).removeFromBottom (3.0f).translated (0.0f, -2.0f);
         g.setColour (col::outline.withAlpha (0.6f));
         g.fillRect (bar);
-        g.setColour ((modSourceIsMacro (source) ? col::violet : col::accent).withAlpha (used ? 1.0f : 0.6f));
+        g.setColour (tone.withAlpha (used ? 1.0f : 0.6f));
         g.fillRect (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, live)));
         g.setColour (col::text);
         g.setFont (font (11.5f, true));
@@ -251,10 +323,24 @@ struct ModSourceBar::Chip final : public juce::Component, public juce::SettableT
 
 ModSourceBar::ModSourceBar (Ctx& c) : ctx (c)
 {
+    // three groups: Global (one value for all notes), Voice (each note, D-082), Macros
     const ModSource order[] = { ModSource::LFO1, ModSource::LFO2, ModSource::ModEnv, ModSource::ModEnv2, ModSource::Velocity, ModSource::Keytrack,
-                                ModSource::ModWheel, ModSource::Aftertouch, ModSource::Macro1, ModSource::Macro2, ModSource::Macro3, ModSource::Macro4,
+                                ModSource::ModWheel, ModSource::Aftertouch,
+                                ModSource::VoiceLFO, ModSource::VoiceModEnv, ModSource::VoiceVelocity, ModSource::VoiceKeytrack,
+                                ModSource::Macro1, ModSource::Macro2, ModSource::Macro3, ModSource::Macro4,
                                 ModSource::Macro5, ModSource::Macro6, ModSource::Macro7, ModSource::Macro8 };
     for (auto s : order) { chips.push_back (std::make_unique<Chip> (*this, s)); addAndMakeVisible (*chips.back()); }
+    for (int g = 0; g < 3; ++g)
+    {
+        static const char* const names[3] = { "GLOBAL", "VOICE", "MACRO" };
+        static const char* const tips[3] = { "Global sources: one value for every sounding note.",
+                                             "Voice sources: each note has its own value. Into an operator, an FM amount or Pitch they act on each note by itself; into anything else they read the newest note.",
+                                             "Macros: their value after the routes that move them." };
+        styleLabel (groupLabel[g], 9.5f, g == 1 ? col::good : col::textDim, juce::Justification::centred);
+        groupLabel[g].setText (names[g], juce::dontSendNotification);
+        groupLabel[g].setTooltip (tips[g]);
+        addAndMakeVisible (groupLabel[g]);
+    }
     styleLabel (hint, 11.5f);
     hint.setText ("MODULATE", juce::dontSendNotification);
     hint.setTooltip ("Drag a source onto a knob with a ring-capable value (operators, filter, LFO rate, effects) to add a route. Right-click a knob to edit its routes.");
@@ -274,17 +360,32 @@ void ModSourceBar::paint (juce::Graphics& g)
 void ModSourceBar::resized()
 {
     auto r = getLocalBounds().reduced (8, 0);
-    hint.setBounds (r.removeFromLeft (78));
+    hint.setBounds (r.removeFromLeft (70));
     const int n = (int) chips.size();
-    const int gap = 8; // between the 8 performance sources and the 8 macros
-    const float w = (float) (r.getWidth() - gap) / (float) n;
+    // groups: 8 global, 4 voice, 8 macros; a macro chip ("M1") is narrower; each group has a small caption
+    const int gap = 10, caption = 9;
+    float units = 0.0f;
+    for (int i = 0; i < n; ++i) units += modui::sourceGroup (chips[(size_t) i]->source) == modui::SourceGroup::macro ? 0.8f : 1.0f;
+    const float unit = (float) (r.getWidth() - 2 * gap) / units;
     float x = (float) r.getX();
+    auto chipArea = r.withTrimmedTop (caption);
+    float groupStart = x;
+    int group = 0;
     for (int i = 0; i < n; ++i)
     {
-        if (i == 8) x += (float) gap;
-        chips[(size_t) i]->setBounds (juce::roundToInt (x), r.getY(), juce::roundToInt (x + w) - juce::roundToInt (x), r.getHeight());
+        const auto g = (int) modui::sourceGroup (chips[(size_t) i]->source);
+        if (g != group)
+        {
+            groupLabel[group].setBounds (juce::roundToInt (groupStart), r.getY(), juce::roundToInt (x - groupStart), caption + 1);
+            group = g;
+            x += (float) gap;
+            groupStart = x;
+        }
+        const float w = unit * (g == (int) modui::SourceGroup::macro ? 0.8f : 1.0f);
+        chips[(size_t) i]->setBounds (juce::roundToInt (x), chipArea.getY(), juce::roundToInt (x + w) - juce::roundToInt (x), chipArea.getHeight());
         x += w;
     }
+    groupLabel[group].setBounds (juce::roundToInt (groupStart), r.getY(), juce::roundToInt (x - groupStart), caption + 1);
 }
 
 void ModSourceBar::refresh (const Preset& p)
@@ -355,16 +456,18 @@ struct ModMatrixView::Row final : public juce::Component
         remove.setTooltip ("Remove this route");
         remove.onClick = [this] { ctx.edit ([this] (Preset& p) { p.data.sound.matrix[(size_t) index] = ModSlot {}; }); };
         styleLabel (note, 11.5f);
-        for (auto* comp : std::initializer_list<juce::Component*> { &on, &number, &source, &dest, &amount, &polarity, &curve, &remove, &note }) addAndMakeVisible (comp);
+        styleLabel (scope, 11.0f, col::textDim, juce::Justification::centred);
+        for (auto* comp : std::initializer_list<juce::Component*> { &on, &number, &source, &scope, &dest, &amount, &polarity, &curve, &remove, &note }) addAndMakeVisible (comp);
     }
-    struct Columns { juce::Rectangle<int> on, number, source, dest, amount, polarity, curve, remove, note; };
+    struct Columns { juce::Rectangle<int> on, number, source, scope, dest, amount, polarity, curve, remove, note; };
     static Columns columns (juce::Rectangle<int> r)
     {
         Columns c;
         c.on = r.removeFromLeft (40);
         c.number = r.removeFromLeft (20);
         r.removeFromLeft (4);
-        c.source = r.removeFromLeft (juce::jlimit (96, 128, r.getWidth() * 13 / 100));
+        c.source = r.removeFromLeft (juce::jlimit (108, 132, r.getWidth() * 14 / 100));
+        c.scope = r.removeFromLeft (52);
         c.dest = r.removeFromLeft (juce::jlimit (140, 210, r.getWidth() * 21 / 100));
         c.amount = r.removeFromLeft (juce::jlimit (150, 240, r.getWidth() * 25 / 100));
         c.polarity = r.removeFromLeft (92);
@@ -380,6 +483,7 @@ struct ModMatrixView::Row final : public juce::Component
         on.setBounds (c.on);
         number.setBounds (c.number);
         source.setBounds (c.source.reduced (2, 1));
+        scope.setBounds (c.scope.reduced (2, 2));
         dest.setBounds (c.dest.reduced (2, 1));
         amount.setBounds (c.amount.reduced (2, 0));
         polarity.setBounds (c.polarity.reduced (2, 1));
@@ -395,6 +499,14 @@ struct ModMatrixView::Row final : public juce::Component
         if (m.target >= 0 && dest.getSelectedId() != m.target + 1) dest.setText (utf8 (routeTargetName (m.target)) + " (not here)", juce::dontSendNotification);
         const bool empty = modui::routeIsEmpty (m);
         for (auto* comp : std::initializer_list<juce::Component*> { &on, &amount, &polarity, &curve, &remove }) comp->setEnabled (! empty);
+        // Global / Voice (D-082)
+        const bool perVoice = modui::routeRunsPerVoice (m);
+        scope.setText (empty || m.source == ModSource::None ? juce::String() : (perVoice ? "Voice" : "Global"), juce::dontSendNotification);
+        scope.setColour (juce::Label::textColourId, perVoice ? col::good : col::textDim);
+        scope.setColour (juce::Label::outlineColourId, empty ? juce::Colours::transparentBlack : (perVoice ? col::good.withAlpha (0.6f) : col::outline));
+        scope.setTooltip (perVoice ? "Voice: this route runs for each note by itself."
+                                   : modSourceIsVoice (m.source) ? "Global: a voice source into a destination shared by all notes reads the newest sounding note."
+                                                                 : "Global: one value for every sounding note.");
         problem = modui::routeProblem (p, host, index);
         note.setText (empty ? juce::String() : (problem.isNotEmpty() ? problem : modui::routeEffect (m)), juce::dontSendNotification);
         note.setColour (juce::Label::textColourId, problem.isNotEmpty() ? col::warm : col::textDim);
@@ -409,7 +521,7 @@ struct ModMatrixView::Row final : public juce::Component
     juce::ComboBox dest;
     BoundSlider amount;
     juce::TextButton remove;
-    juce::Label note;
+    juce::Label scope, note;
     juce::String problem;
 };
 
@@ -430,6 +542,7 @@ void ModMatrixView::paint (juce::Graphics& g)
     g.setFont (font (11.0f));
     g.drawText ("On", c.on.reduced (4, 0), juce::Justification::centredLeft);
     g.drawText ("Source", c.source.reduced (4, 0), juce::Justification::centredLeft);
+    g.drawText ("Scope", c.scope, juce::Justification::centred);
     g.drawText ("Destination", c.dest.reduced (4, 0), juce::Justification::centredLeft);
     g.drawText ("Amount", c.amount.reduced (4, 0), juce::Justification::centredLeft);
     g.drawText ("Polarity", c.polarity.reduced (4, 0), juce::Justification::centredLeft);

@@ -120,6 +120,7 @@ public:
     float getLiveDelta (int code) const { return engine.getLiveDelta (code); }
     float getLiveMacro (int macro) const { return engine.getLiveMacro (macro); }
     float getLiveSource (fmlume::ModSource s) const { return engine.getLiveSource (s); }
+    int getLiveVoiceNote() const { return engine.getLiveVoiceNote(); } // the note voice values are shown for, -1 none (D-082)
 
 private:
     HostNotifier hostNotifier; // before every other member: created first, destroyed last

@@ -322,7 +322,7 @@ float macroDelta (const MacroMapping& m, float v)
 
 static const char* const kModSourceNames[] = { "none", "lfo1", "lfo2", "modEnv", "velocity", "keytrack", "modWheel", "aftertouch",
                                                "macro1", "macro2", "macro3", "macro4", "macro5", "macro6", "macro7", "macro8",
-                                               "modEnv2" };
+                                               "modEnv2", "voiceVelocity", "voiceKeytrack", "voiceLfo", "voiceModEnv" };
 static_assert (std::size (kModSourceNames) == (size_t) ModSource::Count, "every ModSource needs a name");
 const char* modSourceName (ModSource s) { return kModSourceNames[std::min<int> ((int) s, (int) ModSource::Count - 1)]; }
 int modSourceFromName (const std::string& s)
@@ -358,7 +358,139 @@ bool isRouteLoop (ModSource source, int target)
     return false;
 }
 
-bool modSourceIsBipolar (ModSource s) { return s == ModSource::LFO1 || s == ModSource::LFO2 || s == ModSource::Keytrack; }
+bool modSourceIsBipolar (ModSource s)
+{
+    return s == ModSource::LFO1 || s == ModSource::LFO2 || s == ModSource::Keytrack || s == ModSource::VoiceKeytrack || s == ModSource::VoiceLFO;
+}
+
+bool isVoiceTarget (int code)
+{
+    if (pc::isEdge (code) || code == pc::pitch) return true;
+    if (! pc::isOp (code)) return false;
+    const int f = code % kOpFieldCount;
+    return f == kOpRatio || f == kOpFixedHz || f == kOpDetune || f == kOpLevel || f == kOpFeedback || f == kOpCarrierGain;
+}
+
+namespace
+{
+// Nodes of the loop check: what a route can both read and move. LFO 1 / 2 (their Rate) and the eight macros.
+constexpr int kLoopNodes = 2 + kNumMacros;
+int sourceNode (ModSource s)
+{
+    if (s == ModSource::LFO1) return 0;
+    if (s == ModSource::LFO2) return 1;
+    if (modSourceIsMacro (s)) return 2 + (int) s - (int) ModSource::Macro1;
+    return -1;
+}
+int targetNode (int code)
+{
+    if (code == pc::lfo1Rate) return 0;
+    if (code == pc::lfo2Rate) return 1;
+    if (pc::isMacroDest (code)) return 2 + code - pc::macroDestBase;
+    return -1;
+}
+
+struct LoopGraph
+{
+    bool edge[kLoopNodes][kLoopNodes] {}; // edge[a][b]: b's value depends on a
+
+    bool reaches (int from, int to) const
+    {
+        bool seen[kLoopNodes] {};
+        int stack[kLoopNodes * kLoopNodes + 1], n = 0;
+        stack[n++] = from;
+        while (n > 0)
+        {
+            const int a = stack[--n];
+            if (a == to) return true;
+            if (seen[a]) continue;
+            seen[a] = true;
+            for (int b = 0; b < kLoopNodes; ++b)
+                if (edge[a][b] && ! seen[b] && n < (int) std::size (stack)) stack[n++] = b;
+        }
+        return false;
+    }
+    // The nodes route (source -> target, route index j) makes `target` depend on: its source, and the macros
+    // assigned to its depth (routes 1-8; a route into a macro does not follow such assignments). -1 ends the list.
+    static void inputs (const SoundPatch& s, int j, ModSource source, int target, int out[1 + kNumMacros])
+    {
+        int n = 0;
+        if (const int a = sourceNode (source); a >= 0) out[n++] = a;
+        if (j >= 0 && j < kNumModSlots && ! pc::isMacroDest (target))
+            for (int k = 0; k < kNumMacros; ++k)
+            {
+                const auto& mac = s.macros[(size_t) k];
+                for (int i = 0; i < mac.numMappings; ++i)
+                    if (mac.mappings[(size_t) i].target == pc::matrixDepthBase + j) { out[n++] = 2 + k; break; }
+            }
+        out[n] = -1;
+    }
+    bool closes (const SoundPatch& s, int j, ModSource source, int target) const
+    {
+        const int t = targetNode (target);
+        if (t < 0) return false;
+        int in[2 + kNumMacros];
+        inputs (s, j, source, target, in);
+        for (int i = 0; in[i] >= 0; ++i)
+            if (reaches (t, in[i])) return true;
+        return false;
+    }
+    void add (const SoundPatch& s, int j, ModSource source, int target)
+    {
+        const int t = targetNode (target);
+        if (t < 0) return;
+        int in[2 + kNumMacros];
+        inputs (s, j, source, target, in);
+        for (int i = 0; in[i] >= 0; ++i) edge[in[i]][t] = true;
+    }
+};
+
+// Macro assignments to an LFO rate: the LFO depends on the macro.
+LoopGraph assignmentGraph (const SoundPatch& s)
+{
+    LoopGraph g;
+    for (int k = 0; k < kNumMacros; ++k)
+    {
+        const auto& mac = s.macros[(size_t) k];
+        for (int i = 0; i < mac.numMappings; ++i)
+            if (const int t = targetNode (mac.mappings[(size_t) i].target); t >= 0 && ! pc::isMacroDest (mac.mappings[(size_t) i].target))
+                g.edge[2 + k][t] = true;
+    }
+    return g;
+}
+
+bool routeWorks (const ModSlot& m) { return m.enabled && m.source != ModSource::None && m.target >= 0; }
+} // namespace
+
+void findRouteLoops (const SoundPatch& s, bool loops[kNumModRoutes])
+{
+    LoopGraph g = assignmentGraph (s);
+    for (int j = 0; j < kNumModRoutes; ++j)
+    {
+        const auto& m = s.matrix[(size_t) j];
+        loops[j] = false;
+        if (! routeWorks (m)) continue;
+        if (isRouteLoop (m.source, m.target) || g.closes (s, j, m.source, m.target)) { loops[j] = true; continue; }
+        g.add (s, j, m.source, m.target);
+    }
+    for (int j = 0; j < kNumModRoutes; ++j)
+    {
+        const auto& m = s.matrix[(size_t) j];
+        if (m.enabled || m.source == ModSource::None || m.target < 0) continue;
+        loops[j] = isRouteLoop (m.source, m.target) || g.closes (s, j, m.source, m.target);
+    }
+}
+
+bool routeWouldLoop (const SoundPatch& s, ModSource source, int target)
+{
+    if (isRouteLoop (source, target)) return true;
+    bool loops[kNumModRoutes];
+    findRouteLoops (s, loops);
+    LoopGraph g = assignmentGraph (s);
+    for (int j = 0; j < kNumModRoutes; ++j)
+        if (routeWorks (s.matrix[(size_t) j]) && ! loops[j]) g.add (s, j, s.matrix[(size_t) j].source, s.matrix[(size_t) j].target);
+    return g.closes (s, -1, source, target);
+}
 
 float applyRoutePolarity (ModSource s, RoutePolarity p, float x)
 {
