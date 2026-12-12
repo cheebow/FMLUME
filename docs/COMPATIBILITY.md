@@ -11,7 +11,7 @@
 | 対象 | 値 | 変えると起きること |
 |---|---|---|
 | プラグインの識別子 | メーカー `Chbw`、プラグイン `Fmlu`、Bundle ID `info.cheebow.fmlume`、名前 `FMLUME`（D-048） | DAW がプラグインを見つけられず、プロジェクトが開けない |
-| ホストパラメーターの ID | 22 個（`docs/IMPLEMENTATION_STATUS.md` §3） | オートメーションとコントローラーの割り当てが外れる |
+| ホストパラメーターの ID | 23 個（`docs/IMPLEMENTATION_STATUS.md` §3。0.2 で `preset.level` を末尾に追加） | オートメーションとコントローラーの割り当てが外れる |
 | ホストパラメーターの範囲・刻み・選択肢の順番 | 例: `master.gainDb` −60〜+12 dB、`master.quality` Eco / Standard / High | DAW はオートメーションを 0〜1 の値で記録するため、記録済みの動きの意味が変わる |
 | プリセット・状態の中の名前 | キー名、列挙の名前（`"saw"`、`"lfo1"`、`"reverb"` など）、パラメーター ID（`op1.level` など） | 古いファイルの設定が読めなくなる |
 | ファクトリープリセットの ID | `patchId` | お気に入りが外れる |
@@ -45,6 +45,16 @@
 - 新しいものを使っていない音色は、前の版とバイト単位で同じに書かれる（Factory 全 152 音色で確認。製品のテスト）。
 - 0.1.x で開くと: `matrixExtra`・`modEnv2`・`polarity` は無視（ルートは Auto として鳴る）、`modEnv2` ソースの枠は空、`macro.N` ターゲットの枠は無効、それ以外は同じ音。0.1.2 と同じソースのバイナリーで確かめた（`fmlume-render --validate` が警告付きで受け付け、元の音色と同じ音になる）。
 - 0.1.x で保存し直すと、無視した部分は失われる（ユーザーガイド 16 章）。
+
+**Voice 単位の変調（D-082）の実例**
+
+- 足したもの: ソース `voiceVelocity`・`voiceKeytrack`・`voiceLfo`・`voiceModEnv`、`engine.voiceLfo`・`engine.voiceModEnv`（どちらも省略でき、既定値なら書かない）。既存のソース（`velocity`、`keytrack`、`lfo1/2`、`modEnv/modEnv2`）の意味は変えず、既存のルートを Voice へ移さない。
+- 0.1.x で開くと: `voice…` のソースの枠は警告付きで空になり、`voiceLfo`・`voiceModEnv` は無視、それ以外は同じ音。公開版 0.1.2 のソースからビルドした `fmlume-render` で確かめた（`--validate` が警告付きで受け付け、Voice の部分を除いた音色とビット単位で同じ音）。
+
+**Preset Level のホストのパラメーター（D-083）**
+
+- `preset.level` を表の末尾に足した（versionHint 2。既存の 22 個の ID・順序・範囲・既定値は変えていない）。プリセットと状態の形式は変えていない（値は今までどおり `output.levelDb`）。0.1.x の状態は `output.levelDb` から戻る（製品のテスト）。
+- 0.2 のプロジェクトを 0.1.x で開くと、`preset.level` のオートメーションは使われない（パラメーターがないため）。音色のレベルは `output.levelDb` のとおりに鳴る。
 
 ## 3. 音
 

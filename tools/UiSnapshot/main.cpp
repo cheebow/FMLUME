@@ -401,6 +401,7 @@ struct SnapshotApp final : public juce::JUCEApplication
                         add (ModSource::ModEnv2, pc::op (0, kOpLevel), 0.3f, RoutePolarity::Auto);
                         add (ModSource::LFO2, pc::op (0, kOpFeedback), 0.2f, RoutePolarity::Unipolar);
                         add (ModSource::Velocity, pc::macroDest (0), -0.4f, RoutePolarity::Auto);
+                        add (ModSource::VoiceVelocity, pc::op (1, kOpLevel), -0.3f, RoutePolarity::Auto); // D-082
                     });
                 });
                 if (auto* ed = dynamic_cast<FmlumeAudioProcessorEditor*> (editor.get()))
@@ -409,6 +410,9 @@ struct SnapshotApp final : public juce::JUCEApplication
                     ed->getAdvanced().modulationTab().showPage (ui::ModulationTab::matrixPage);
                     pump();
                     save (*editor, dir.getChildFile ("mod_matrix.png"));
+                    ed->getAdvanced().modulationTab().showPage (ui::ModulationTab::voicePage);
+                    pump();
+                    save (*editor, dir.getChildFile ("mod_voice.png"));
                     ed->getAdvanced().modulationTab().showPage (ui::ModulationTab::sourcesPage);
                     tab (0);
                     pump();

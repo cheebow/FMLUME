@@ -1300,6 +1300,14 @@
         "modEnv2": {
           "$ref": "#/$defs/ADSR",
           "description": "Optional (0.2.0, D-081): Mod Envelope 2. Omitted = the default envelope."
+        },
+        "voiceLfo": {
+          "$ref": "#/$defs/LFO",
+          "description": "Optional (0.2.0, D-082): the Voice LFO, one per note (retrig true = Retrigger, false = Free). Omitted = the default."
+        },
+        "voiceModEnv": {
+          "$ref": "#/$defs/ADSR",
+          "description": "Optional (0.2.0, D-082): the Voice Mod Envelope, one per note. Omitted = the default envelope."
         }
       },
       "required": [
@@ -1408,7 +1416,11 @@
             "macro6",
             "macro7",
             "macro8",
-            "modEnv2"
+            "modEnv2",
+            "voiceVelocity",
+            "voiceKeytrack",
+            "voiceLfo",
+            "voiceModEnv"
           ]
         },
         "target": {

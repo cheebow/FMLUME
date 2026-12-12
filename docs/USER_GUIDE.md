@@ -179,13 +179,14 @@ FM の音は、6 つのオペレーター（OP 1〜6）のつなぎ方で決ま�
 
 ### Filter & Mod
 
-上の **Sources / Matrix / Macros** のボタンで、3 つのページを切り替えます（スクロールはありません）。
+上の **Global Sources / Voice Sources / Matrix / Macros** のボタンで、4 つのページを切り替えます（スクロールはありません）。
 
-- **Sources**: フィルター、LFO 1 / LFO 2、Mod Envelope 1 / 2。
+- **Global Sources**: フィルター、LFO 1 / LFO 2、Mod Envelope 1 / 2（全部の音に共通のソース）。
+- **Voice Sources**: Voice LFO と Voice Mod Envelope（音ごとに動くソース。16 章の「Global と Voice」）。
 - **Matrix**: Mod Matrix の 16 本のルート（16 章）。
 - **Macros**: Macro Editor（マクロの中身）。
 
-![Filter & Mod タブの Sources ページ。下に変調のソースのチップが並ぶ](../site/assets/guide/filter_mod.jpg)
+![Filter & Mod タブの Global Sources ページ。下に変調のソースのチップが GLOBAL / VOICE / MACRO に分かれて並ぶ](../site/assets/guide/filter_mod.jpg)
 
 **Filter**: 種類（Off / Low-pass 12 dB / Low-pass 24 dB / High-pass 12 dB / Band-pass 12 dB）と、**Cutoff**、**Resonance**、**Drive**。Off のときノブは薄く表示されます。フィルターは全部の音に 1 つだけ掛かります（音ごとではありません）。
 
@@ -288,7 +289,7 @@ Delay と Reverb の余韻は、音を離したあとも、Trance Gate が閉じ
 **Output**
 
 - **Master**: 上部の OUT と同じ設定です。**Pan**: 全体の左右の位置。
-- **Preset Level**: その音色の音量の補正（−24〜+12 dB）。プリセットに保存されます。自分で作った音色がほかより大きい / 小さいときは、OUT ではなくこちらで合わせます。
+- **Preset Level**: その音色の音量の補正（−24〜+12 dB）。プリセットに保存されます。自分で作った音色がほかより大きい / 小さいときは、OUT ではなくこちらで合わせます。0.2 から DAW のオートメーションの対象です（名前は「Preset Level」）。プリセットを読み込むと、そのプリセットの値に変わります（OUT は変わりません）。ダブルクリックで 0 dB。
 - **Quality**: FM 音源の内部処理の細かさ。Eco (1x) / Standard (2x) / High (4x)。上げると、高い音域で起きやすい濁り（折り返しノイズ）が減り、CPU の負荷と遅れ（数サンプル。DAW に報告されます）が増えます。切り替えるとき、鳴っている音は短くフェードします。
 
 Master、Pan、Quality はプロジェクトの設定で、プリセットを切り替えても変わりません。
@@ -664,11 +665,11 @@ Mod Matrix は、LFO やエンベロープ、ベロシティ、マクロなど�
 
 3 通りあり、どれも同じルートができます（Amount は +25 %）。
 
-- **ドラッグ & ドロップ**: Advanced 表示の Operators、Filter & Mod の Sources、FX の下に、ソースのチップ（LFO 1、LFO 2、Env 1、Env 2、Vel、Key、Wheel、AT、M1〜M8）が並びます。チップを、変調できるノブまでドラッグして離します。変調できないノブの上では受け付けません。チップの下の細い線は、そのソースのいまの値です。使っているソースのチップは枠が光ります。
+- **ドラッグ & ドロップ**: Advanced 表示の Operators、Filter & Mod の Global Sources、FX の下に、ソースのチップが 3 つのグループで並びます。**GLOBAL**（LFO 1、LFO 2、Env 1、Env 2、Vel、Key、Wheel、AT）、**VOICE**（LFO、Env、Vel、Key。下の「Global と Voice」）、**MACRO**（M1〜M8）。チップを、変調できるノブまでドラッグして離します。変調できないノブの上では受け付けません。チップの下の細い線は、そのソースのいまの値です。使っているソースのチップは枠が光ります。
 - **チップのクリック**: 行き先の一覧が出ます。選ぶとルートができます。
 - **ノブの右クリック**: 「Add modulation」からソースを選びます。
 
-チップの列は、ドロップできるノブのある画面にだけ出ます（Rhythm、Performance、Filter & Mod の Matrix と Macros には出ません）。
+チップの列は、ドロップできるノブのある画面にだけ出ます（Rhythm、Performance、Filter & Mod の Voice Sources・Matrix・Macros には出ません）。
 
 ### リング
 
@@ -689,7 +690,8 @@ Mod Matrix は、LFO やエンベロープ、ベロシティ、マクロなど�
 | 列 | 内容 |
 |---|---|
 | On | ルートの ON / OFF |
-| Source | ソース。LFO 1 / LFO 2 / Mod Env 1 / Mod Env 2 / Velocity / Key Track / Mod Wheel / Aftertouch / Macro 1〜8 |
+| Source | ソース。LFO 1 / LFO 2 / Mod Env 1 / Mod Env 2 / Velocity / Key Track / Mod Wheel / Aftertouch / Macro 1〜8 / Voice Velocity / Voice Key Track / Voice LFO / Voice Mod Env |
+| Scope | **Voice**: 音ごとに働く。**Global**: 全部の音に同じ値（下の「Global と Voice」） |
 | Destination | 行き先（下の表）。いまある接続と、ON のオペレーター・エフェクトだけが選べます |
 | Amount | −100〜+100 %。100 % で行き先の範囲いっぱい。マイナスは逆向き |
 | Polarity | **Auto**: ソースの向きのまま（LFO と Key Track は上下に、ほかは片側へ動く）。**Unipolar**: 片側だけへ動く。**Bipolar**: 上下に動く |
@@ -710,7 +712,7 @@ Mod Matrix は、LFO やエンベロープ、ベロシティ、マクロなど�
 
 上部の OUT と、Performance タブの Preset Level は行き先になりません。
 
-**効かない理由**（Effect の列とメニューに出る）: Off、ソースや行き先が未選択、ループ（マクロでマクロを動かす、LFO で自分の Rate を動かす）、オペレーターが OFF、Ratio / Fixed Hz のモードが違う、FM の接続がない、フィルターが Off、LFO がテンポ同期中（Rate は効かない）、エフェクトが OFF・FX Bypass、マクロに割り当てがない、Amount が 0。
+**効かない理由**（Effect の列とメニューに出る）: Off、ソースや行き先が未選択、ループ（マクロでマクロを動かす、LFO で自分の Rate を動かす、ほかのルートやマクロを通って元のソースへ戻る。例: LFO 1 → LFO 2 Rate と LFO 2 → LFO 1 Rate）、オペレーターが OFF、Ratio / Fixed Hz のモードが違う、FM の接続がない、フィルターが Off、LFO がテンポ同期中（Rate は効かない）、エフェクトが OFF・FX Bypass、マクロに割り当てがない、Amount が 0。
 
 ### マクロとルート
 
@@ -718,7 +720,19 @@ Mod Matrix は、LFO やエンベロープ、ベロシティ、マクロなど�
 - マクロでマクロを動かすルートは作れません（ループになるため）。
 - Macro Editor の割り当て先「Mod matrix depths (routes 1-8)」で、マクロがルート 1〜8 の Amount を動かせます（今までどおり）。
 
+### Global と Voice
+
+![Voice Sources ページ。Voice LFO と Voice Mod Envelope の設定と、いま表示している音](../site/assets/guide/mod_voice.jpg)
+
+- **Global のソース**（LFO 1 / 2、Mod Env 1 / 2、Velocity、Key Track、Mod Wheel、Aftertouch、マクロ）は、鳴っている全部の音に同じ値を送ります。Velocity と Key Track は、最後に弾いた音の値です（前の版と同じ）。
+- **Voice のソース**は、音ごとに別の値を持ちます。**Voice Velocity**（その音の強さ）、**Voice Key Track**（その音の高さ。真ん中の C で 0）、**Voice LFO**（音ごとに 1 つ）、**Voice Mod Envelope**（その音を弾くと始まり、離すとリリースへ進む。レガートでは続く）。和音の 1 音ずつに、強さや高さに応じた別の変化を付けられます。
+- Voice のソースを、オペレーターの Level・Ratio・Fixed Hz・Detune・Feedback・Output、FM Amount、Pitch へつなぐと、**音ごと**に働きます（Matrix の Scope が Voice）。フィルター、エフェクト、LFO の Rate、Level、Pan、マクロは全部の音で 1 つなので、**いちばん新しく鳴っている音**の値を読みます（Scope が Global。Effect の列に「newest note」）。どちらになるかは、チップのメニューとノブの右クリックのメニューにも出ます。
+- **Voice LFO**: 波形、Rate、Tempo sync、Start phase は LFO 1 / 2 と同じです。**Retrigger** が ON のとき、音ごとに Start phase から始まります。OFF（Free）のときは、全部の音が共通の時計に合った位置から始まります。
+- Voice Sources のページの下に、いまリングと値に表示している音（いちばん新しく鳴っている音）の名前が出ます。
+- 同じ行き先に Global と Voice のルートがあるときは、両方の量が足されます。
+- オペレーターのエンベロープの時間（Attack など）は行き先にできません。
+
 ### 前の版との互換性
 
 - 前の版で保存したプリセットと DAW のプロジェクトは、同じ音で開きます。
-- 新しい機能（ルート 9〜16、Polarity、Mod Envelope 2、マクロを行き先にしたルート）を使った音色を 0.1.x の FMLUME で開くと、その部分だけが無視されて鳴ります（ルート 1〜8 の、0.1.x にある機能は残ります）。0.1.x で保存し直すと、無視された部分は失われます。
+- 新しい機能（ルート 9〜16、Polarity、Mod Envelope 2、マクロを行き先にしたルート、Voice のソース）を使った音色を 0.1.x の FMLUME で開くと、その部分だけが無視されて鳴ります（ルート 1〜8 の、0.1.x にある機能は残ります）。0.1.x で保存し直すと、無視された部分は失われます。

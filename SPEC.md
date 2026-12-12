@@ -259,11 +259,12 @@ voice[n] = (Σ_i carrierGain_i * output_i[n]) * normalization
 - LFO ×2: shape `sine/triangle/saw/square/randomSmooth`、速度 `0.02〜20Hz` と `1/1〜1/64`テンポ同期（付点/3連を含む）、phase、retrig。
 - `ModEnv`（Mod Envelope 1）と `modEnv2`（Mod Envelope 2。D-081）: ADSR ×2（§4.3と同じ数値範囲）。どちらも全ボイス共通。
 - Matrix 16ルート（D-081。保存は `matrix` の8個と、使ったときだけ書く `matrixExtra` の最大8個）。各 `source`, `target`, `depth(-1..1)`, `curve`, `enabled`, `polarity(auto/unipolar/bipolar。省略時auto)`。
-- ソース: LFO1, LFO2, ModEnv, ModEnv2, Velocity, Keytrack, ModWheel, Aftertouch, Macro1〜8。
+- ソース: LFO1, LFO2, ModEnv, ModEnv2, Velocity, Keytrack, ModWheel, Aftertouch, Macro1〜8（ここまで Global: 全ボイスに同じ値。Velocity と Keytrack は最後に弾いた音の値で、意味は 0.1.0 から変えない）と、Voice ソースの VoiceVelocity, VoiceKeytrack, VoiceLFO, VoiceModEnv（D-082。音ごとに別の値）。
+- Voice ソースの働き（D-082）: 行き先がオペレーターの ratio / fixedHz / detune / level / feedback / carrierGain、`edge.J.I.index`、`pitch` のときは**音ごと**に働く。それ以外の行き先（フィルター、FX、LFO の rate、`master.level`、`master.pan`、マクロ）は全ボイスで 1 つなので、**最も新しく鳴っている音**の値を読む（音が止まった後は最後の値を保つ）。Global のソースから音ごとの行き先へのルートは今までどおり全ボイスに同じ量。同じ行き先への Global と Voice のルートは足し合わせる（二重にはかけない）。Voice LFO（`engine.voiceLfo`）は LFO1/2 と同じ設定で、Retrigger（音ごとに開始位相から）と Free（共通の時計からの位相。テンポ同期は再生中のホストの拍に合わせる）。Voice Mod Envelope（`engine.voiceModEnv`）は音ごとに発音で始まり、リリースで離れ、レガートでは続き、ボイスの再利用（スチール）では始め直す。オペレーターのエンベロープの時間は行き先にしない。
 - ターゲット: `docs/PRESET_SCHEMA.md` の表の「Mod」が○のパラメーター（オペレーターの ratio / fixedHz / detune / level / feedback / carrierGain、`edge.J.I.index`（**既存エッジのみ**）、filter の cutoff / resonance / drive、lfo1/2 の rate、`pitch`、`master.level`、`master.pan`、FX の wet と連続に動かして安全なパラメーター）と、マクロ `macro.1`〜`macro.8`（D-081）。出力の OUT（ホストのパラメーター）と Preset Level（`output.levelDb`）はターゲットにしない。
 - **Mod Matrixで未接続エッジを新規生成しない**。未定義ターゲットのスロットはプリセット読み込み時に無効化して警告を出す。
 - ピッチ・急峻なindex変調など音響上必要な変調を除き、制御信号は最大32サンプルごとに計算し線形補間。Zipper noiseが確認できる場合は対象パラメーターだけオーディオレートへ昇格。ルートの深さの変化（ON/OFF、追加・削除）も同じ時定数で滑らかに移る。
-- ループは不可: Mod Matrix のマクロ（ソース）→マクロ（ターゲット）、LFO が自分の rate を変調するルートは、読み込み時・編集時に無効化する（D-081。それ以外のマクロへのルートは可。マクロのノブの値は変えず、マクロの実効値を動かす）。
+- ループは不可: Mod Matrix のマクロ（ソース）→マクロ（ターゲット）、LFO が自分の rate を変調するルートは、読み込み時・編集時に無効化する（D-081。それ以外のマクロへのルートは可。マクロのノブの値は変えず、マクロの実効値を動かす）。**間接のループ**（LFO1 → LFO2 rate と LFO2 → LFO1 rate、マクロの割り当てやマクロ → `matrix.N.depth` を経由して元のソースへ戻るもの）も同じく、ループを閉じる側のルートを無効化し、理由を表示する（D-082。前から順に有効なルートを足し、閉じたものを止める）。
 
 ## 8. Sound Explorer
 
@@ -431,7 +432,10 @@ fx.quick.space      [0, 1]
 fx.quick.echo       [0, 1]
 arp.enabled         [0, 1]
 tranceGate.enabled  [0, 1]
+preset.level        [-24, +12] dB  初期値 0 dB（0.2 で末尾に追加。versionHint 2。D-083）
 ```
+
+- `preset.level`（Preset Level）は音色の `output.levelDb` の実行中の値。プリセットの読み込みと状態の復元で JSON から設定し、保存では今の値を `output.levelDb` に書く（状態の形式は変えない。0.1.x の状態は `output.levelDb` から戻る）。`master.gainDb`（OUT）とは独立で、プリセットの読み込みは OUT を変えない。どちらもモジュレーションの行き先にしない。
 
 - **v1ではAdvancedのすべての内部パラメーターをホスト自動化対象にはしない。** それらはCanonical Modelに保存されUIから編集できる。将来ホスト公開を追加する場合は旧IDを維持。
 - 1つの機能にAPVTSの値とCanonical Modelの値が二重存在しないよう、どちらがtruthかを定義。**ホスト公開値はAPVTSがtruth**、その他はCanonical Modelがtruth。パッチ読込時は両者を整合的に一括反映する。
@@ -661,6 +665,14 @@ FMLUME/
 ---
 
 ## 21. 改訂履歴
+
+### v1.3（2026-12-12）
+
+| 項目 | 変更 | 記録 |
+|---|---|---|
+| Mod Matrix | 16 ルート、Mod Envelope 2、Polarity、マクロを行き先に、チップ・リング・右クリック | D-081 |
+| Voice 単位の変調 | Voice Velocity / Voice Key Track / Voice LFO / Voice Mod Envelope、音ごとの行き先、間接のループの防止、Voice Sources のページ | D-082 |
+| Preset Level | ホストのパラメーター `preset.level` を末尾に追加（versionHint 2） | D-083 |
 
 ### v1.2（2026-11-24）
 

@@ -75,10 +75,12 @@ ModSlot { source, target: パラメーターID / "macro.1".."macro.8" / "", dept
 ```
 
 - マクロ値50%は常にニュートラル（デルタ0）。`amount` は正規化ドメインでのフルスロー時の変化量。`min/max` は結果の正規化クランプ窓。
-- `source`: `none lfo1 lfo2 modEnv modEnv2 velocity keytrack modWheel aftertouch macro1..macro8`（`modEnv2` は D-081）
+- `source`: `none lfo1 lfo2 modEnv modEnv2 velocity keytrack modWheel aftertouch macro1..macro8 voiceVelocity voiceKeytrack voiceLfo voiceModEnv`（`modEnv2` は D-081、`voice…` は D-082。0.1.x は `voice…` の枠を警告付きで空にする）
 - `polarity`（D-081）: `auto` はソースの向きのまま（LFO1/2 と keytrack は両極、ほかは片側）。`unipolar` は両極のソースを 0..1 に、`bipolar` は片側のソースを -1..1 に変える。未知の値は `auto` にして警告。
 - `target` の `macro.N`（D-081）: マクロ N の実効値を動かす（ノブの値は変えない）。ソースがマクロのとき（マクロ→マクロ）と、LFO が自分の rate を指すときはループとして警告付きで無効化。
 - `engine.modEnv2`（★、D-081）: Mod Envelope 2 の ADSR。既定値（0.01 / 0.5 / 0.6 / 0.3）のときは書かない。
+- `engine.voiceLfo`（★、D-082）: Voice LFO。形は `engine.lfo[]` の 1 つと同じ（`retrig` が true で Retrigger、false で Free）。既定値（sine、同期なし、5 Hz、1/8、位相 0、Retrigger）のときは書かない。
+- `engine.voiceModEnv`（★、D-082）: Voice Mod Envelope の ADSR。既定値（0.001 / 0.3 / 0 / 0.3）のときは書かない。
 - 存在しないターゲット（接続されていないエッジ等）を指す ModSlot / マッピングは**警告付きで無効化**（エラーにはしない）。ModSlot が未接続エッジを新規生成することはない。
 
 ### ターゲットとなるパラメーターID（公開後不変）
@@ -124,7 +126,7 @@ tranceGate: { enabled, steps: number[16] (0..1), rate, swing: 0..0.6, smoothMs: 
               stereo?: bool, stepsRight?: number[16] (0..1), width?: 0..1 }   // 省略可（D-030）
 ```
 
-`polyphony`、`unison.*`、`arp.enabled`、`tranceGate.enabled`、各マクロの `defaultValue`、`fx.quick[].value` はホストパラメーターの保存値で、プリセット読込時にホストへ適用される。
+`polyphony`、`unison.*`、`arp.enabled`、`tranceGate.enabled`、各マクロの `defaultValue`、`fx.quick[].value` はホストパラメーターの保存値で、プリセット読込時にホストへ適用される。`output.levelDb` も 0.2 から同じ扱いで、ホストのパラメーター `preset.level` に適用される（D-083。キーと位置は変えていない）。
 
 ## fx
 

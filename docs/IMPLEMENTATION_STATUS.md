@@ -1,6 +1,12 @@
 # FMLUME 実装状況
 
-最終更新: 2026-12-12（Mod Matrix の拡張）／ 以前: 2026-12-05 ／ 対象: Phase 0〜7、0.1.0 の公開後の品質改善（D-064 / D-065）、0.1.1 のリリース候補（D-066 / D-067。**未コミット**。DAW での確認、署名・公証、正式リリースは未実施）
+最終更新: 2026-12-12（Voice 単位のモジュレーション、Preset Level のパラメーター）／ 以前: 2026-12-05 ／ 対象: Phase 0〜7、0.1.0 の公開後の品質改善（D-064 / D-065）、0.1.1 のリリース候補（D-066 / D-067。**未コミット**。DAW での確認、署名・公証、正式リリースは未実施）
+
+## Voice 単位のモジュレーションと Preset Level のパラメーター（2026-12-12、D-082 / D-083。枝 `feature/mod-matrix-m2`、未統合）
+
+Voice のソース 4 つ（Voice Velocity / Voice Key Track / Voice LFO / Voice Mod Envelope）、音ごとの行き先、新しい音を読む Global の行き先、間接のループの防止、Voice Sources のページ（D-082）。ホストのパラメーター `preset.level` を末尾に追加（versionHint 2。D-083）。
+
+検証（Standard。最後の状態で 1 回。arm64 Release、自動コピー OFF、空の HOME・CFFIXED_USER_HOME・TMPDIR）: `FMLUMETests` 126 件・36,320 項目 失敗 0、`FMLUMEPluginTests` 49 件・3,224 項目 失敗 0、Factory 152 音色 × 2 通りが変更前（`ff34e9c`）とビット一致、PluginLab（Dev 版の識別子）9 シナリオ 96 ケース合格・プリセットの照合 5/5・0.1.2 の候補との比較 346 項目で違い 0、pluginval 強さ 5 合格、公開版 0.1.2 のソースの描画の道具で Voice のルートを含む音色を読む確認、負荷の比較（D-082 (8)）。未実施: x86_64、サニタイザー、Deep、CI、配布用ビルド、DAW での確認（M5 の前に行う）。
 
 ## Mod Matrix の拡張（2026-12-12、D-081。枝 `feature/mod-matrix-m2`、未統合）
 
@@ -132,7 +138,7 @@ Kit の段階 6E-2。SDK を 0.1.0 → 0.5.0（コミット `3a488a7`、Core の
 
 ## 3. ホスト公開パラメーター（不変）
 
-`master.gainDb` `master.pan` `master.polyphony` `master.unison` `master.detune` `master.spread` `master.quality` `macro.1`〜`macro.8` `fx.bypassAll` `fx.quick.warmth` `fx.quick.width` `fx.quick.space` `fx.quick.echo` `arp.enabled` `tranceGate.enabled`（計22。`morph.amount` と `morph.enabled` は D-055 で廃止）。プラグインID: manufacturer `Chbw` / plugin `Fmlu` / bundle `info.cheebow.fmlume`（D-048 で確定。公開後は変更しない: `docs/COMPATIBILITY.md`）。
+`master.gainDb` `master.pan` `master.polyphony` `master.unison` `master.detune` `master.spread` `master.quality` `macro.1`〜`macro.8` `fx.bypassAll` `fx.quick.warmth` `fx.quick.width` `fx.quick.space` `fx.quick.echo` `arp.enabled` `tranceGate.enabled` `preset.level`（計23。`preset.level` は 0.2 で末尾に追加、versionHint 2、D-083。`morph.amount` と `morph.enabled` は D-055 で廃止）。プラグインID: manufacturer `Chbw` / plugin `Fmlu` / bundle `info.cheebow.fmlume`（D-048 で確定。公開後は変更しない: `docs/COMPATIBILITY.md`）。
 
 ## 4. 未検証・未実施（重要）
 
