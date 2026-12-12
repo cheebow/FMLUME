@@ -9,10 +9,6 @@ using namespace fmlume;
 
 namespace
 {
-// A trial build carries the release's name and ids: it is marked TRIAL beside the wordmark (as the development
-// plug-in is marked DEV), so that it is never mistaken for the release.
-bool isTrialBuild() { return ! FmlumeAudioProcessor::kDevBuild && kit::buildKindFromString (CHEEBOW_BUILD_KIND) == kit::BuildKind::trial; }
-
 kit::Header::Options fmlumeHeaderOptions()
 {
     kit::Header::Options o;
@@ -20,7 +16,7 @@ kit::Header::Options fmlumeHeaderOptions()
     o.showPresets = true;
     o.showSave = true;
     o.compactLogoOnly = true;                                       // below 1100 px the logo mark only
-    o.logoAreaWidth = FmlumeAudioProcessor::kDevBuild ? 190 : (isTrialBuild() ? 198 : 152); // FMLUME's wordmark has a fixed place (room for the DEV / TRIAL tag)
+    o.logoAreaWidth = FmlumeAudioProcessor::kDevBuild ? 190 : 152; // FMLUME's wordmark has a fixed place (room for the DEV tag). A trial build has no tag: the same header as the release
     return o;
 }
 
@@ -31,15 +27,14 @@ void drawWordmark (juce::Graphics& g, juce::Rectangle<int> logo, const kit::Them
     g.setGradientFill (juce::ColourGradient (col::accent, (float) logo.getX(), 0.0f, col::violet.interpolatedWith (col::hot, 0.25f), (float) logo.getX() + 104.0f, 0.0f, false));
     g.setFont (theme.font (23.0f, true));
     g.drawText (theme.productName, logo, juce::Justification::centredLeft);
-    const bool trial = ! devBuild && isTrialBuild();
-    if (devBuild || trial)
+    if (devBuild)
     {
-        const juce::Rectangle<float> tag ((float) logo.getX() + 106.0f, (float) logo.getCentreY() - 8.0f, trial ? 40.0f : 32.0f, 16.0f);
+        const juce::Rectangle<float> tag ((float) logo.getX() + 106.0f, (float) logo.getCentreY() - 8.0f, 32.0f, 16.0f);
         g.setColour (theme.devTag);
         g.fillRoundedRectangle (tag, 4.0f);
         g.setColour (juce::Colours::white);
         g.setFont (theme.font (10.5f, true));
-        g.drawText (trial ? "TRIAL" : "DEV", tag, juce::Justification::centred);
+        g.drawText ("DEV", tag, juce::Justification::centred);
     }
 }
 } // namespace
