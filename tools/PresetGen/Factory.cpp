@@ -1,4 +1,4 @@
-// FMLUME factory bank: 9 categories x 12 presets. All sounds are original FM designs built from the
+// FMLUME factory bank: the 152 presets of 0.1.x (below, in the order they were written) and the 24 added in 0.2.0 (at the end). All sounds are original FM designs built from the
 // category templates in Core/Templates.cpp; no third-party patches or samples are used.
 #include "Builder.h"
 
@@ -578,6 +578,205 @@ std::vector<Preset> buildFactory()
     { B b (C::Poly); b.name ("Dream Drift").tags ({ "Soft", "Cinematic", "Warm" }).desc ("Slow-blooming chords that drift from side to side through a flanger.", "hold chords; leave space between changes.");
       b.wave (1, W::Triangle).wave (2, W::Saw).out (1, 0.9f).out (2, 0.35f).ratio (2, 2.0f).env (1, 0.25f, 2.0f, 0.85f, 1.6f).env (2, 0.4f, 2.0f, 0.7f, 1.6f).modEnv (0.3f, 1.5f, 0.5f, 1.2f)
        .filter (FT::LP12, 2400.0f, 0.1f).mod (0, S::ModEnv, pc::filterCutoff, 0.15f).mod (2, S::LFO2, pc::pan, 0.6f).lfo (2, 0.22f).fxOff (F::Chorus).flanger (0.45f, 0.12f, 0.7f, 0.5f).delaySync (0.22f, 10, 0.5f, 0.9f).reverb (0.4f, 4.6f, 0.85f); add (b); }
+
+    // ============================================================================ Added in 0.2.0 (D-087)
+    // 24 sounds that use the modulation added in 0.2.0 (routes 9-16, the per-note Voice sources, Mod
+    // Envelope 2, routes into macros) for what the sound is for: touch, register, movement inside a held
+    // note, and one hand on the wheel. They go after the 0.1.x bank: its 152 files, numbers and ids are
+    // unchanged. Each is marked with the day it was added (fmlume-presetgen --added writes only these).
+    // Slots 0-1 are the category template's own routes; the new routes start at slot 2.
+    using RP = RoutePolarity;
+    auto add2 = [&out] (B& b) { b.p.meta.createdAt = kAddedIn020; out.push_back (b.p); };
+    auto addArp2 = [&out] (B& b) { b.p.meta.createdAt = kAddedIn020; b.p.meta.category = C::Arp; out.push_back (b.p); };
+
+    // ---- E-Piano
+    { B b (C::EPiano); b.name ("Touch Tines").tags ({ "Warm", "Retro", "Punchy" }).desc ("Stage piano in three touches: soft is a round body, medium adds the tine, and only hard hits ring the bell on top. Low notes growl, high notes stay clean.", "the whole sound is built on it; play the dynamics.");
+      b.ratio (1, 9.0f).edge (1, 2, 0.45f).edge (3, 4, 0.9f).fb (3, 0.2f).det (4, 5.0f).env (2, 0.002f, 1.8f, 0.0f, 0.35f)
+       .vel (2, 0.85f, 0.3f).vel (4, 0.85f, 0.3f).filter (FT::LP12, 4200.0f, 0.05f)
+       .op (5, 7.0f, 0.8f, 0.001f, 0.5f, 0.0f, 0.4f, 0.0f)                                 // the bell on top: a short chime, silent until it is hit hard
+       .mod (2, S::VoiceVelocity, O (5, kOpCarrierGain), 0.55f).curve (2, Curve::Exp)
+       .mod (3, S::VoiceVelocity, E (3, 4), 0.08f)                                        // bark
+       .mod (6, S::VoiceVelocity, E (1, 2), 0.05f)                                        // the tine opens with the touch
+       .mod (4, S::VoiceKeytrack, E (1, 2), -0.14f).mod (5, S::VoiceKeytrack, E (3, 4), -0.12f)   // register: cleaner towards the top
+       .chorus (0.22f).reverb (0.18f, 1.8f); add2 (b); }
+    { B b (C::EPiano); b.name ("Wheel Suitcase EP").tags ({ "Warm", "Soft", "Retro" }).desc ("Mellow suitcase piano, dry and still at rest. The mod wheel brings in the stereo tremolo, like turning up the vibrato knob on the amp.", "soft to medium; aftertouch adds bark.");
+      b.edge (1, 2, 0.9f).edge (3, 4, 1.5f).env (2, 0.002f, 2.6f, 0.0f, 0.4f).env (4, 0.002f, 3.2f, 0.0f, 0.45f)
+       .mod (0, S::LFO1, pc::pan, 0.0f).mod (1, S::LFO1, pc::level, 0.0f).lfo (1, 4.8f, LfoShape::Triangle)
+       .m (8, { { DEPTH (0), 0.32f }, { DEPTH (1), 0.07f } })                              // Tremolo: nothing at the middle
+       .mod (2, S::ModWheel, pc::macroDest (7), 0.5f)                                      // the wheel turns the Tremolo macro up
+       .mod (3, S::Aftertouch, E (3, 4), 0.08f)
+       .chorus (0.28f, 0.45f, 0.5f).reverb (0.2f, 2.2f); add2 (b); }
+    { B b (C::EPiano); b.name ("Living Tines").tags ({ "Bright", "Cinematic", "Soft" }).desc ("Glassy ballad piano where every note has a tine ping that fades on its own and a slow sweep of tuning that starts with the note, so rolled chords shimmer with no chorus.", "even touch; roll the chords.");
+      b.ratio (1, 11.0f).edge (1, 2, 0.5f).edge (3, 4, 1.2f).env (2, 0.002f, 3.0f, 0.0f, 0.6f).env (4, 0.002f, 3.6f, 0.0f, 0.7f).out (5, 0.12f)
+       .voiceEnv (0.001f, 1.3f, 0.0f, 0.5f).mod (2, S::VoiceModEnv, E (1, 2), 0.09f)       // the ping
+       .voiceLfo (0.45f, LfoShape::Sine, true).mod (3, S::VoiceLFO, O (4, kOpDetune), 0.025f).mod (4, S::VoiceLFO, E (3, 4), 0.03f)
+       .mod (5, S::ModWheel, FX (F::Reverb, 4), 0.3f)
+       .chorus (0.0f).reverb (0.3f, 3.2f, 0.7f).delaySync (0.1f, 10, 0.3f); add2 (b); }
+
+    // ---- Bell
+    { B b (C::Bell); b.name ("Touch Carillon").tags ({ "Metallic", "Cinematic" }).desc ("Tower bells that answer the hand: soft strokes are round hums, hard strokes clang. Low notes are rich and gong-like, high notes pure.", "wide dynamics; leave room for the tails.");
+      b.edge (1, 3, 1.5f).edge (2, 3, 0.35f).edge (4, 5, 1.2f).vel (1, 0.3f, 0.6f)
+       .mod (2, S::VoiceVelocity, E (2, 3), 0.13f).curve (2, Curve::Exp)                  // the clang of the high partial
+       .mod (3, S::VoiceVelocity, E (4, 5), 0.06f)
+       .mod (4, S::VoiceKeytrack, E (1, 3), -0.22f).mod (5, S::VoiceKeytrack, E (4, 5), -0.16f)
+       .reverb (0.34f, 4.2f, 0.8f); add2 (b); }
+    { B b (C::Bell); b.name ("Beating Glass Bells").tags ({ "Bright", "Soft", "Cinematic" }).desc ("Glass bells whose two halves drift against each other from the moment a note starts, so every note beats at its own point in the cycle. The mod wheel opens a wide hall.", "gentle; let notes overlap.");
+      b.ratio (1, 4.0f).ratio (2, 9.02f).edge (1, 3, 1.2f).edge (2, 3, 0.5f).ratio (4, 2.0f).edge (4, 5, 0.9f).det (5, 3.0f)
+       .voiceLfo (0.33f, LfoShape::Sine, true).mod (2, S::VoiceLFO, O (5, kOpDetune), 0.04f).mod (3, S::VoiceLFO, E (4, 5), 0.04f)
+       .mod (4, S::ModWheel, FX (F::Reverb, 4), 0.3f).mod (5, S::ModWheel, FX (F::Chorus, 3), 0.3f)
+       .chorus (0.1f).reverb (0.3f, 3.6f, 0.75f); add2 (b); }
+    { B b (C::Bell); b.name ("Rosewood Marimba").tags ({ "Warm", "Punchy", "Soft" }).desc ("Marimba with a resonator under each bar: woody and buzzing in the bass, short and pure at the top, as on the real instrument. Motion (Macro 8) adds a roll.", "soft mallets to hard mallets.");
+      b.clear().op (1, 4.0f, 0.9f, 0.001f, 0.07f, 0.0f, 0.06f)                             // the bar's fourth harmonic: the strike
+       .op (2, 1.0f, 1.0f, 0.001f, 0.9f, 0.0f, 0.5f, 1.0f)
+       .op (3, 10.0f, 0.5f, 0.001f, 0.025f, 0.0f, 0.03f)                                   // mallet click
+       .op (4, 1.0f, 1.0f, 0.004f, 1.7f, 0.0f, 0.9f, 0.4f).det (4, 3.0f)                   // the resonator tube
+       .edge (1, 2, 1.5f).edge (3, 2, 0.4f).vel (1, 0.3f, 0.8f).vel (3, 0.2f, 0.9f).filter (FT::LP12, 9000.0f, 0.05f)
+       .mod (0, S::LFO1, pc::level, 0.0f).lfo (1, 6.0f, LfoShape::Triangle)
+       .mod (2, S::VoiceVelocity, E (3, 2), 0.08f)
+       .mod (3, S::VoiceKeytrack, E (1, 2), -0.26f)                                        // buzz in the bass, pure at the top
+       .mod (4, S::VoiceKeytrack, O (4, kOpCarrierGain), -0.5f)                            // the tubes speak most under the low bars
+       .m (5, { { E (1, 2), 0.25f }, { E (3, 2), 0.2f } }).m (6, { { FX (F::Chorus, 3), 0.5f } })
+       .m (7, { { O (2, kOpEnvD), 0.3f }, { O (4, kOpEnvD), 0.3f }, { O (2, kOpEnvR), 0.3f } }).mu (8, { { DEPTH (0), 0.3f } })
+       .reverb (0.2f, 1.6f, 0.5f); add2 (b); }
+
+    // ---- Pluck
+    { B b (C::Pluck); b.name ("Steel Pick Pluck").tags ({ "Bright", "Punchy", "Modern" }).desc ("Picked steel string: each note starts with a tiny pitch blip from the pick, hard picks ring the octave harmonic, and the top strings are thinner than the bottom ones.", "accents make the part; pick hard for the harmonic.");
+      b.env (2, 0.001f, 1.3f, 0.0f, 0.5f).op (4, 2.0f, 1.0f, 0.001f, 0.6f, 0.0f, 0.4f, 0.0f)
+       .voiceEnv (0.001f, 0.035f, 0.0f, 0.03f).mod (2, S::VoiceModEnv, pc::pitch, 0.012f)   // the pick
+       .mod (3, S::VoiceVelocity, O (4, kOpCarrierGain), 0.4f).curve (3, Curve::Exp)       // the harmonic
+       .mod (4, S::VoiceVelocity, E (3, 2), 0.08f)
+       .mod (5, S::VoiceKeytrack, E (1, 2), -0.28f)
+       .delaySync (0.12f, 10, 0.3f).reverb (0.18f, 1.8f); add2 (b); }
+    { B b (C::Pluck); b.name ("Ping Pong Pulse Pluck").tags ({ "Modern", "Punchy" }).desc ("A short pluck thrown left and right on every eighth note while its tone opens and closes once per bar. The mod wheel feeds the echo for transitions.", "play steady eighths or sixteenths.");
+      b.env (2, 0.001f, 0.7f, 0.0f, 0.35f).env (3, 0.001f, 0.5f, 0.0f, 0.3f).edge (1, 2, 2.0f).filter (FT::LP12, 2600.0f, 0.25f)
+       .mod (2, S::LFO1, pc::pan, 0.45f).lfoSync (1, 9, LfoShape::Square)
+       .mod (3, S::LFO2, pc::filterCutoff, 0.13f).lfoSync (2, 0, LfoShape::Triangle);
+      b.e().lfo[0].retrig = false; b.e().lfo[1].retrig = false;                            // both follow the song's beat, not the note
+      b.mod (6, S::VoiceVelocity, E (3, 2), 0.08f);                                        // accents snap
+      b.mod (4, S::ModWheel, FX (F::Delay, 3), 0.35f).mod (5, S::ModWheel, FX (F::Delay, 5), 0.25f)
+       .delaySync (0.16f, 10, 0.35f).reverb (0.14f, 1.6f); add2 (b); }
+    { B b (C::Pluck); b.name ("Tremolo Mandolin").tags ({ "Bright", "Retro", "Warm" }).desc ("Paired strings picked in a fast tremolo: short notes are single picks, held notes keep being picked, each string in its own time.", "hold notes for the tremolo; harder = brighter picks.");
+      b.clear().op (1, 3.0f, 0.8f, 0.001f, 0.1f, 0.15f, 0.1f)
+       .op (2, 1.0f, 1.0f, 0.001f, 0.9f, 0.6f, 0.25f, 1.0f)
+       .op (3, 2.0f, 1.0f, 0.001f, 0.7f, 0.45f, 0.25f, 0.35f).det (3, 6.0f)                // the second string of the pair
+       .op (4, 1.0f, 0.5f, 0.001f, 0.3f, 0.1f, 0.2f)
+       .edge (1, 2, 2.2f).edge (4, 3, 1.0f).vel (1, 0.3f, 0.7f).filter (FT::LP12, 8000.0f, 0.05f)
+       .voiceLfo (11.0f, LfoShape::Triangle, true)
+       .mod (0, S::VoiceLFO, O (2, kOpLevel), -0.5f).pol (0, RP::Unipolar).mod (1, S::VoiceLFO, O (3, kOpLevel), -0.5f).pol (1, RP::Unipolar)
+       .mod (2, S::VoiceLFO, E (1, 2), -0.06f).pol (2, RP::Unipolar)
+       .mod (3, S::VoiceKeytrack, E (1, 2), -0.2f)
+       .m (5, { { E (1, 2), 0.25f }, { O (1, kOpEnvD), -0.15f } }).m (6, { { E (4, 3), 0.2f }, { O (3, kOpCarrierGain), 0.3f } })
+       .m (7, { { pc::filterCutoff, -0.3f }, { O (2, kOpEnvD), -0.15f }, { O (2, kOpEnvS), -0.3f } }).m (8, { { FX (F::Reverb, 4), 0.35f }, { FX (F::Delay, 5), 0.3f } })
+       .poly (8).reverb (0.2f, 1.8f); add2 (b); }
+
+    // ---- Bass
+    { B b (C::Bass); b.name ("Dynamic Finger Bass").tags ({ "Warm", "Punchy", "Retro" }).desc ("Fingered bass that follows the hand and the neck: soft notes are round, digging in adds growl, low notes carry more sub and high notes stay smooth.", "ghost notes soft, accents hard.");
+      b.edge (1, 2, 1.0f).edge (2, 3, 1.4f).fb (1, 0.25f).env (3, 0.001f, 0.9f, 0.55f, 0.12f).out (4, 0.3f)
+       .voiceEnv (0.001f, 0.07f, 0.0f, 0.05f).mod (2, S::VoiceModEnv, E (1, 2), 0.08f)     // the finger on the string
+       .mod (3, S::VoiceVelocity, E (2, 3), 0.13f).curve (3, Curve::Exp)
+       .mod (4, S::VoiceKeytrack, E (2, 3), -0.3f).mod (5, S::VoiceKeytrack, O (4, kOpCarrierGain), -0.5f); add2 (b); }
+    { B b (C::Bass); b.name ("Wheel Growl Bass").tags ({ "Modern", "Punchy" }).desc ("Round and clean at rest; the mod wheel turns it into a snarling, driven growl. Ride the wheel through a bar for the movement.", "even; the wheel is the expression (aftertouch adds bite).");
+      b.edge (1, 2, 0.5f).edge (2, 3, 1.1f).fb (1, 0.15f).env (3, 0.001f, 0.7f, 0.8f, 0.12f).out (4, 0.3f)
+       .mod (2, S::ModWheel, E (1, 2), 0.2f).mod (3, S::ModWheel, O (1, kOpFeedback), 0.4f).mod (4, S::ModWheel, FX (F::Drive, 0), 0.3f)
+       .mod (5, S::Aftertouch, E (2, 3), 0.1f)
+       .mod (6, S::VoiceKeytrack, E (2, 3), -0.25f)                                        // the growl stays even up the neck
+       .drive (0.08f, 0.55f); add2 (b); }
+    { B b (C::Bass); b.name ("Sixteenth Pulse Bass").tags ({ "Modern", "Punchy", "Retro" }).desc ("Hold one note and it pulses in sixteenths with the song: the tone snaps on every step while the filter moves over the bar. A sequenced bass line from long notes.", "play long notes on the chord roots.");
+      b.edge (1, 2, 1.2f).edge (2, 3, 0.8f).env (3, 0.001f, 0.6f, 0.9f, 0.1f).out (4, 0.25f).filter (FT::LP24, 1100.0f, 0.3f)
+       .mod (2, S::LFO1, E (2, 3), 0.17f).pol (2, RP::Unipolar).lfoSync (1, 12, LfoShape::Saw)
+       .mod (3, S::LFO1, pc::level, 0.12f).pol (3, RP::Unipolar)
+       .mod (4, S::LFO2, pc::filterCutoff, 0.14f).lfoSync (2, 0, LfoShape::Triangle)
+       .mod (5, S::ModWheel, pc::filterRes, 0.4f);
+      b.e().lfo[1].retrig = false;                                                         // the bar-long sweep follows the song, the pulse starts with the note
+      add2 (b); }
+
+    // ---- Lead
+    { B b (C::Lead); b.name ("Wheel Vibrato Lead").tags ({ "Bright", "Retro", "Warm" }).desc ("A solo lead that is perfectly still until you ask: the mod wheel brings in the vibrato, pressing into the key opens the tone.", "harder = brighter; wheel for vibrato, aftertouch for bite.");
+      b.mod (1, S::LFO1, pc::pitch, 0.0f).lfo (1, 5.6f).vel (2, 0.75f, 0.3f).vel (4, 0.75f, 0.3f)
+       .mname (8, "Vibrato").m (8, { { DEPTH (1), 0.009f } })
+       .mod (2, S::ModWheel, pc::macroDest (7), 0.5f)
+       .mod (3, S::Aftertouch, E (1, 2), 0.1f).mod (4, S::VoiceVelocity, E (1, 2), 0.06f)
+       .delaySync (0.2f, 10, 0.35f).reverb (0.16f, 2.0f); add2 (b); }
+    { B b (C::Lead); b.name ("Vocal Bloom Lead").tags ({ "Soft", "Warm", "Cinematic" }).desc ("A singing lead: each note starts plain with a soft consonant, then the vibrato grows in by itself after half a second, the way a singer holds a long note.", "long notes bloom, short notes stay plain.");
+      b.ratio (3, 3.0f).edge (1, 2, 1.3f).edge (3, 4, 0.9f).fb (1, 0.25f).env (2, 0.02f, 0.3f, 0.9f, 0.25f).env (4, 0.03f, 0.3f, 0.85f, 0.25f)
+       .mod (1, S::LFO1, pc::pitch, 0.0f).lfo (1, 5.2f)
+       .mname (8, "Vibrato").m (8, { { DEPTH (1), 0.008f }, { FX (F::Chorus, 3), 0.3f } })
+       .modEnv2 (0.55f, 0.2f, 1.0f, 0.3f).mod (2, S::ModEnv2, pc::macroDest (7), 0.45f)   // the late vibrato
+       .voiceEnv (0.001f, 0.2f, 0.0f, 0.15f).mod (3, S::VoiceModEnv, E (1, 2), 0.07f)      // the consonant
+       .mod (4, S::ModWheel, E (3, 4), 0.12f)
+       .mono (true, 0.06f).chorus (0.2f).delaySync (0.16f, 10, 0.3f).reverb (0.24f, 2.6f); add2 (b); }
+    { B b (C::Lead); b.name ("Sync Sweep Lead").tags ({ "Modern", "Bright", "Punchy" }).desc ("The tearing sweep of a hard-synced lead, done with FM: on every note the modulator's ratio falls through the harmonics. Hit harder and the sweep starts higher.", "harder = a higher, longer scream; wheel adds more edge.");
+      b.clear().op (1, 1.0f, 1.0f, 0.002f, 0.3f, 0.9f, 0.2f, 1.0f)
+       .op (2, 2.0f, 1.0f, 0.002f, 0.5f, 0.8f, 0.2f)
+       .op (3, 1.0f, 1.0f, 0.002f, 0.3f, 0.9f, 0.2f, 0.7f).det (3, 8.0f)
+       .edge (2, 1, 2.1f).edge (2, 3, 1.7f).filter (FT::LP12, 9000.0f, 0.1f)
+       .voiceEnv (0.001f, 0.45f, 0.0f, 0.2f).mod (0, S::VoiceModEnv, O (2, kOpRatio), 0.15f)   // a little over an octave
+       .mod (1, S::VoiceVelocity, O (2, kOpRatio), 0.04f)
+       .mod (2, S::ModWheel, E (2, 1), 0.08f).mod (3, S::ModWheel, O (2, kOpFeedback), 0.25f)
+       .m (5, { { E (2, 1), 0.25f }, { E (2, 3), 0.2f } }).m (6, { { pc::portamento, 0.12f } })
+       .m (7, { { O (2, kOpFeedback), 0.4f } }).m (8, { { FX (F::Chorus, 3), 0.55f }, { O (3, kOpDetune), 0.08f } })
+       .mono (true, 0.04f).delaySync (0.18f, 10, 0.35f).reverb (0.15f, 1.8f); add2 (b); }
+
+    // ---- Brass
+    { B b (C::Brass); b.name ("Crescendo Brass").tags ({ "Warm", "Cinematic", "Retro" }).desc ("A section that swells under the mod wheel: louder, brassier and with the upper octave joining in. Hold the chord, push the wheel into the downbeat.", "medium; the wheel does the crescendo.");
+      b.edge (1, 2, 1.5f).fb (1, 0.45f).out (4, 0.15f).env (1, 0.08f, 0.6f, 0.75f, 0.22f)
+       .mod (2, S::ModWheel, pc::level, 0.25f).mod (3, S::ModWheel, E (1, 2), 0.08f).mod (4, S::ModWheel, O (4, kOpCarrierGain), 0.35f)
+       .mod (5, S::ModWheel, O (1, kOpFeedback), 0.12f)
+       .mod (6, S::VoiceKeytrack, E (1, 2), -0.2f)                                         // the top voices of a chord stay round
+       .chorus (0.15f).reverb (0.26f, 2.6f); add2 (b); }
+    { B b (C::Brass); b.name ("Accent Horns").tags ({ "Punchy", "Bright", "Retro" }).desc ("Horn stabs for riffs: every note bends up into pitch, soft notes are mellow, and accents add the blare and the octave on top.", "program the accents; they change the section.");
+      b.edge (1, 2, 1.8f).out (4, 0.08f).vel (2, 0.85f, 0.3f).env (1, 0.03f, 0.3f, 0.6f, 0.15f).env (2, 0.02f, 0.3f, 0.85f, 0.15f).env (4, 0.02f, 0.25f, 0.7f, 0.15f)
+       .voiceEnv (0.001f, 0.09f, 0.0f, 0.08f).mod (2, S::VoiceModEnv, pc::pitch, -0.012f)   // the scoop
+       .mod (3, S::VoiceVelocity, E (1, 2), 0.14f).curve (3, Curve::Exp)
+       .mod (4, S::VoiceVelocity, O (4, kOpCarrierGain), 0.5f).curve (4, Curve::Exp)
+       .mod (5, S::VoiceKeytrack, E (1, 2), -0.25f)
+       .reverb (0.18f, 1.6f); add2 (b); }
+    { B b (C::Brass); b.name ("Ballad Trumpet").tags ({ "Warm", "Soft", "Cinematic" }).desc ("Solo trumpet for slow melodies: a small blat on the tongue, then a still note whose vibrato arrives late, as a player would add it. The mod wheel opens the bell.", "long notes get the vibrato; wheel = brassier.");
+      b.fb (1, 0.7f).edge (1, 2, 2.2f).vel (1, 0.4f, 0.8f).vel (2, 0.75f, 0.3f).env (1, 0.04f, 0.4f, 0.7f, 0.18f).env (2, 0.03f, 0.2f, 0.95f, 0.18f).out (4, 0.15f)
+       .mod (0, S::LFO1, pc::pitch, 0.0f).lfo (1, 5.0f)
+       .mname (8, "Vibrato").m (8, { { DEPTH (0), 0.008f }, { FX (F::Chorus, 3), 0.25f } })
+       .modEnv2 (0.6f, 0.2f, 1.0f, 0.3f).mod (2, S::ModEnv2, pc::macroDest (7), 0.45f)
+       .voiceEnv (0.001f, 0.08f, 0.0f, 0.05f).mod (3, S::VoiceModEnv, E (1, 2), 0.1f)
+       .mod (4, S::ModWheel, E (1, 2), 0.1f).mod (5, S::ModWheel, pc::level, 0.12f)
+       .mono (true, 0.03f).reverb (0.28f, 2.8f); add2 (b); }
+
+    // ---- Pad
+    { B b (C::Pad); b.name ("Staggered Pad").tags ({ "Warm", "Cinematic", "Soft" }).desc ("Each note runs its own slow cycle of tone and tuning from the moment it starts, so notes added one by one move against each other while a chord struck together breathes as one.", "build chords a note at a time.");
+      b.voiceLfo (0.12f, LfoShape::Triangle, true)
+       .mod (2, S::VoiceLFO, E (1, 2), 0.07f).mod (3, S::VoiceLFO, E (3, 4), -0.06f).mod (4, S::VoiceLFO, O (4, kOpDetune), 0.03f)
+       .mod (5, S::VoiceKeytrack, E (1, 2), -0.2f)
+       .reverb (0.38f, 4.5f); add2 (b); }
+    { B b (C::Pad); b.name ("Bloom Pad").tags ({ "Bright", "Cinematic", "Modern" }).desc ("Notes start dark and plain and bloom over a few seconds: each one grows brighter and gains an octave above it. Short notes stay modest; held notes open up.", "harder = a stronger octave; wheel adds movement.");
+      b.op (5, 2.0f, 1.0f, 0.8f, 2.0f, 0.85f, 2.2f, 0.0f).det (5, 5.0f).edge (3, 4, 0.7f)
+       .voiceEnv (2.6f, 3.0f, 0.7f, 2.0f).mod (2, S::VoiceModEnv, E (3, 4), 0.1f).mod (3, S::VoiceModEnv, O (5, kOpCarrierGain), 0.45f)
+       .mod (4, S::VoiceVelocity, O (5, kOpCarrierGain), 0.15f)
+       .mod (5, S::ModWheel, pc::macroDest (6), 0.5f)                                      // Movement
+       .filter (FT::LP12, 4200.0f, 0.15f).reverb (0.4f, 5.0f, 0.8f); add2 (b); }
+    { B b (C::Pad); b.name ("Tide Pad").tags ({ "Cinematic", "Modern", "Warm" }).desc ("A slow tide: one very slow LFO turns the Brightness macro itself, so the tone, the filter and the level rise and fall together. The mod wheel pulls a phaser over it.", "hold for several bars; Macro 1 sets where the tide sits.");
+      b.edge (1, 2, 1.1f).ratio (3, 3.0f).edge (3, 4, 0.8f).filter (FT::LP12, 3200.0f, 0.2f)
+       .lfo (2, 0.06f).mod (2, S::LFO2, pc::macroDest (0), 0.3f)
+       .mod (3, S::LFO1, pc::pan, 0.25f)
+       .modEnv2 (3.0f, 2.0f, 1.0f, 3.0f).mod (4, S::ModEnv2, FX (F::Reverb, 4), 0.2f)
+       .mod (5, S::ModWheel, FX (F::Phaser, 3), 0.4f)
+       .phaser (0.0f, 0.15f, 0.8f, 0.5f).reverb (0.3f, 5.5f, 0.85f); add2 (b); }
+
+    // ---- Arp
+    { B b (C::Pluck); b.name ("Fading Stairs Arp").tags ({ "Arp", "Bright", "Cinematic" }).desc ("A sixteenth-note run over three octaves that fades as it climbs: each octave up is softer and purer, so the figure disappears into the distance and returns.", "hold a chord; lower chords give a longer fade.");
+      b.env (2, 0.001f, 0.5f, 0.0f, 0.3f).edge (1, 2, 2.2f)
+       .mod (2, S::VoiceKeytrack, O (2, kOpLevel), -0.7f).mod (3, S::VoiceKeytrack, E (1, 2), -0.35f)
+       .voiceEnv (0.001f, 0.03f, 0.0f, 0.03f).mod (4, S::VoiceModEnv, pc::pitch, 0.008f)
+       .poly (8).arp (A::Up, 12, 0.6f, 3).arpOct (AO::Up).delaySync (0.24f, 10, 0.4f).reverb (0.26f, 2.8f); addArp2 (b); }
+    { B b (C::Lead); b.name ("Wheel Build Arp").tags ({ "Arp", "Modern", "Punchy" }).desc ("A dark, tight sequence made for build-ups: the mod wheel turns the Brightness macro and feeds the echo and the hall, from a muted pulse to a wide open riff.", "hold a chord and ride the wheel over eight bars.");
+      b.edge (1, 2, 1.0f).edge (3, 4, 0.8f).env (2, 0.001f, 0.3f, 0.3f, 0.2f).env (4, 0.001f, 0.3f, 0.3f, 0.2f).filter (FT::LP24, 1500.0f, 0.25f)
+       .mod (1, S::LFO1, pc::pitch, 0.0f)
+       .mod (2, S::ModWheel, pc::macroDest (0), 0.4f).mod (3, S::ModWheel, FX (F::Delay, 3), 0.3f).mod (4, S::ModWheel, FX (F::Reverb, 4), 0.2f)
+       .mod (5, S::ModWheel, pc::level, 0.14f)
+       .poly (8).arp (A::UpDown, 12, 0.5f, 2).delaySync (0.14f, 10, 0.3f).reverb (0.12f, 2.0f); addArp2 (b); }
+    { B b (C::EPiano); b.name ("Bloom Triplet Arp").tags ({ "Arp", "Soft", "Warm" }).desc ("Slow triplets of electric piano where every note swells after its attack: the body opens and the bell rings in late, so the notes overlap like a wash.", "hold three or four notes and wait.");
+      b.edge (1, 2, 0.6f).edge (3, 4, 1.0f).env (2, 0.004f, 2.6f, 0.0f, 0.9f).env (4, 0.006f, 3.0f, 0.0f, 1.0f).env (5, 0.004f, 1.6f, 0.0f, 0.9f).out (5, 0.0f)
+       .voiceEnv (0.2f, 0.6f, 0.0f, 0.5f).mod (2, S::VoiceModEnv, E (3, 4), 0.1f).mod (3, S::VoiceModEnv, O (5, kOpCarrierGain), 0.4f)
+       .mod (4, S::VoiceKeytrack, E (1, 2), -0.15f)
+       .poly (12).arp (A::Up, 11, 1.0f, 2).chorus (0.3f).delaySync (0.18f, 9, 0.35f).reverb (0.34f, 3.4f); addArp2 (b); }
 
     return out;
 }

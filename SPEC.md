@@ -405,7 +405,7 @@ FxState { order: FxType[], bypassAll:bool, processors: FxProcessorState[] }
 
 ### 12.3 ファクトリープリセット
 
-- 11カテゴリ（v1.1 で Arp と Poly を追加）、最低**各12音色**。実装は152音色（Arp 30、Bell 13、Poly 13、他は各12）。MVPでは各カテゴリ最低4でよい。
+- 11カテゴリ（v1.1 で Arp と Poly を追加）、最低**各12音色**。実装は 176 音色（0.1.x の 152 音色: Arp 30、Bell 13、Poly 13、他は各12。0.2.0 で 24 を足した: Arp・E.Piano・Bell・Bass・Lead・Pad・Pluck・Brass に各 3。D-087）。MVPでは各カテゴリ最低4でよい。
 - 1音色に `tags` / 説明 / 狙い / 想定ベロシティ / 8マクロの有用な変化を付与。
 - 作曲家が用途を探しやすい `Soft / Bright / Retro / Modern / Cinematic / Punchy / Metallic / Warm` などタグを提供。
 - お気に入り、カテゴリ・タグ検索、フリーワード、前後プリセット、変更の有無（Dirtyマーク）、Save As/Overwrite/Export/Import。

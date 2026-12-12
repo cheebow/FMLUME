@@ -1,7 +1,29 @@
 #include "Plugin/PluginEditor.h"
+#include <CheebowBuildInfo.h> // version, build kind and commit, written by CMake (cheebow_product_build_info)
 #include <optional>
 
 using namespace fmlume;
+
+ui::kit::ProductInfo FmlumeAudioProcessorEditor::productInfo (juce::AudioProcessor::WrapperType wrapper)
+{
+    ui::kit::ProductInfo info;
+    info.id = "fmlume";
+    info.name = "FMLUME";
+    info.version = CHEEBOW_BUILD_VERSION;
+    info.kind = ui::kit::buildKindFromString (CHEEBOW_BUILD_KIND);
+    info.commit = CHEEBOW_BUILD_COMMIT;
+    info.format = ui::kit::formatName (wrapper);
+    info.license = "GNU AGPL v3.0";
+    info.copyright = juce::String (juce::CharPointer_UTF8 ("\xc2\xa9")) + " 2026 CHEEBOW";
+    info.productUrl = "https://cheebow.info/AudioPlugins/fmlume/";
+    info.guideUrl = "https://cheebow.info/AudioPlugins/fmlume/guide.html";
+    // as in THIRD_PARTY_NOTICES.md
+    info.thirdParty = { { "JUCE 9", "AGPL-3.0" },
+                        { "CheebowAudioKit-Shared", "AGPL-3.0+" },
+                        { "VST3 SDK (Steinberg)", "in JUCE" },
+                        { "Audio Unit SDK (Apple)", "in JUCE" } };
+    return info;
+}
 
 // ================================================================================== editor
 FmlumeAudioProcessorEditor::FmlumeAudioProcessorEditor (FmlumeAudioProcessor& p)
@@ -19,6 +41,7 @@ FmlumeAudioProcessorEditor::FmlumeAudioProcessorEditor (FmlumeAudioProcessor& p)
     header.viewSwitch.onPress = [this] (int index) { showPage (index == 1); };
     header.onSave = [this] { savePresetDialog(); };
     header.onBrowse = [this] { showBrowser (! showingBrowser); };
+    header.kitHeader().setOnLogoClicked ([this] { showAbout(); }); // the logo and the name: About
     browser.onClose = [this] { showBrowser (false); };
     browser.onSaveAs = [this] { savePresetDialog(); };
     browser.onImport = [this] { fileDialog (false); };
@@ -88,8 +111,20 @@ void FmlumeAudioProcessorEditor::resized()
     browser.setBounds (r);
 }
 
+void FmlumeAudioProcessorEditor::showAbout (ui::kit::FetchFunction fetch)
+{
+    about.show (*this, productInfo (processor.wrapperType),
+                [] (juce::Graphics& g, juce::Rectangle<float> area, const ui::kit::Theme&) { ui::drawLogoMark (g, area); }, std::move (fetch));
+}
+
+bool FmlumeAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
+{
+    return key == juce::KeyPress::escapeKey && showingAdvanced && ! showingBrowser && advanced.releaseFocus();
+}
+
 void FmlumeAudioProcessorEditor::showPage (bool adv)
 {
+    if (! adv) advanced.releaseFocus(); // the focus belongs to the Advanced page's editing
     showingAdvanced = adv;
     showBrowser (false);
 }

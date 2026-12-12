@@ -525,15 +525,20 @@ FM_TEST ("modui", "Ring handles: each route has a handle at the end of its amoun
     auto* knob = findKnob (adv, pc::filterCutoff);
     if (knob == nullptr) { CHECK (false); return; }
     adv.refresh (e.preset());
+    // no source selected: a knob with several routes shows the count badge, not stacked handles (PS-002 R32)
+    CHECK (knob->ring().shown && knob->ring().handles.empty() && knob->ring().routeCount == 2 && knob->routeBadgeShown());
+    // a selected source: its route's handle
+    adv.selectSource (ModSource::LFO2);
+    CHECK (knob->ring().handles.size() == 1 && knob->ring().handles[0].route == 5 && std::fabs (knob->ring().handles[0].depth + 0.3f) < 1e-6f);
+    adv.selectSource (ModSource::LFO1);
     const auto& r = knob->ring();
-    CHECK (r.shown && r.handles.size() == 2);
-    if (r.handles.size() != 2) return;
+    CHECK (r.shown && r.handles.size() == 1);
+    if (r.handles.size() != 1) return;
     CHECK (r.handles[0].route == 3 && std::fabs (r.handles[0].depth - 0.2f) < 1e-6f);
-    CHECK (r.handles[1].route == 5 && std::fabs (r.handles[1].depth + 0.3f) < 1e-6f);
 
     // the handle is found where it is drawn, and the mouse there reaches the handle layer, not the slider
     const auto at = knob->handlePoint (3);
-    CHECK (knob->handleAt (at) == 3 && knob->handleAt (knob->handlePoint (5)) == 5);
+    CHECK (knob->handleAt (at) == 3);
     auto* hit = adv.getComponentAt (adv.getLocalPoint (knob, at).roundToInt());
     CHECK (hit != nullptr && hit != &knob->slider && hit->getParentComponent() == knob);
     // the knob's centre still belongs to the slider
@@ -568,6 +573,7 @@ FM_TEST ("modui", "Ring handles: each route has a handle at the end of its amoun
     CHECK (std::fabs (knob->ring().handles[0].depth - 0.41f) < 1e-4f);
 
     // the amount stops at -100 % .. +100 %
+    adv.selectSource (ModSource::LFO2);
     knob->beginHandleDrag (5);
     knob->handleDragged (1000.0f, false);
     knob->endHandleDrag();
@@ -638,4 +644,284 @@ FM_TEST ("modui", "The live dot: only while the audio runs and something moves t
     CHECK (knob->ring().liveShown);
     block(); now += 400; adv.updateLive (now);
     CHECK (! knob->ring().liveShown);
+}
+
+FM_TEST ("modui", "Source focus: a clicked chip shows and edits only its routes; ALL, the same chip again and Escape release it; it is not part of the state")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    e.edit ([] (Preset& p) {
+        clearRoutes (p);
+        auto& a = p.data.sound.matrix[0];
+        a.source = ModSource::LFO1; a.target = (int16_t) pc::filterCutoff; a.depth = 0.3f; a.enabled = true; a.polarity = RoutePolarity::Bipolar;
+        auto& b = p.data.sound.matrix[1];
+        b.source = ModSource::Velocity; b.target = (int16_t) pc::filterCutoff; b.depth = -0.2f; b.enabled = true; b.polarity = RoutePolarity::Unipolar;
+        auto& c = p.data.sound.matrix[2];
+        c.source = ModSource::Velocity; c.target = (int16_t) pc::filterRes; c.depth = 0.4f; c.enabled = true; c.polarity = RoutePolarity::Unipolar;
+    });
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::sourcesPage);
+    adv.refresh (e.preset());
+    auto* cutoff = findKnob (adv, pc::filterCutoff);
+    auto* res = findKnob (adv, pc::filterRes);
+    if (cutoff == nullptr || res == nullptr) { CHECK (false); return; }
+    juce::MemoryBlock stateBefore;
+    e.processor.getStateInformation (stateBefore);
+    const bool dirtyBefore = e.processor.isPresetDirty();
+    auto& bar = adv.sourceBar();
+    const auto chipOf = [&bar] (ModSource s) {
+        for (int i = 0; i < bar.numChips(); ++i)
+            if (bar.chipSource (i) == s) return i;
+        return -1;
+    };
+
+    // no source selected: the single route has its handle, the knob with two shows the count
+    CHECK (adv.focusedSource() == ModSource::None && bar.focusSource() == ModSource::None);
+    CHECK (res->ring().handles.size() == 1 && ! res->routeBadgeShown() && ! res->ring().dimmed && ! res->ring().focused);
+    CHECK (cutoff->ring().shown && cutoff->ring().handles.empty() && cutoff->routeBadgeShown());
+
+    // LFO 1: Cutoff stands out (its route's range and handle), Resonance is dimmed and has no handle
+    bar.clickChip (chipOf (ModSource::LFO1));
+    CHECK (adv.focusedSource() == ModSource::LFO1 && bar.focusSource() == ModSource::LFO1);
+    CHECK (cutoff->ring().focused && ! cutoff->ring().dimmed && cutoff->ring().handles.size() == 1 && cutoff->ring().handles[0].route == 0);
+    CHECK (std::fabs (cutoff->ring().focusHigh - 0.3f) < 1e-6f && std::fabs (cutoff->ring().focusLow + 0.3f) < 1e-6f);
+    CHECK (std::fabs (cutoff->ring().low + 0.5f) < 1e-6f); // the whole range is still known (drawn dim)
+    CHECK (res->ring().dimmed && ! res->ring().focused && res->ring().handles.empty());
+    CHECK (cutoff->routeBadgeShown()); // the count stays: the list shows every route whatever is selected
+
+    // the handle changes only the selected source's route
+    cutoff->beginHandleDrag (0);
+    cutoff->handleDragged (-20.0f, false);
+    cutoff->endHandleDrag();
+    CHECK (std::fabs (e.preset().data.sound.matrix[0].depth - 0.4f) < 1e-4f);
+    CHECK (std::fabs (e.preset().data.sound.matrix[1].depth + 0.2f) < 1e-6f);
+    e.edit ([] (Preset& p) { p.data.sound.matrix[0].depth = 0.3f; });
+    adv.refresh (e.preset());
+    CHECK (adv.focusedSource() == ModSource::LFO1); // an edit of the sound keeps the focus
+
+    // another source, the same again (released), ALL, Escape
+    bar.clickChip (chipOf (ModSource::Velocity));
+    CHECK (adv.focusedSource() == ModSource::Velocity && res->ring().focused && cutoff->ring().handles.size() == 1 && cutoff->ring().handles[0].route == 1);
+    bar.clickChip (chipOf (ModSource::Velocity));
+    CHECK (adv.focusedSource() == ModSource::None && ! res->ring().focused && cutoff->ring().handles.empty());
+    bar.clickChip (chipOf (ModSource::LFO1));
+    static_cast<juce::Component&> (bar.allChip()).mouseUp (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), {}, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                                                               &bar.allChip(), &bar.allChip(), juce::Time::getCurrentTime(), {}, juce::Time::getCurrentTime(), 1, false));
+    CHECK (adv.focusedSource() == ModSource::None);
+    const juce::KeyPress escape (juce::KeyPress::escapeKey);
+    CHECK (! e.ed->keyPressed (escape)); // nothing selected: Escape is the host's
+    CHECK (! e.ed->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)));
+    bar.clickChip (chipOf (ModSource::LFO1));
+    CHECK (! e.ed->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey))); // other keys stay the host's
+    CHECK (e.ed->keyPressed (escape) && adv.focusedSource() == ModSource::None);
+
+    // a right-click on a chip is the destinations list: it does not select
+    int menus = 0;
+    const auto menuBefore = bar.onChipMenu;
+    bar.onChipMenu = [&menus] (ModSource, juce::Component&) { ++menus; };
+    bar.clickChip (chipOf (ModSource::LFO2), true);
+    CHECK (menus == 1 && adv.focusedSource() == ModSource::None);
+    bar.onChipMenu = menuBefore;
+
+    // screen state only: the saved state and the edited mark are as before; SIMPLE releases it
+    bar.clickChip (chipOf (ModSource::LFO1));
+    juce::MemoryBlock stateAfter;
+    e.processor.getStateInformation (stateAfter);
+    CHECK (stateBefore == stateAfter && e.processor.isPresetDirty() == dirtyBefore);
+    juce::Image image (juce::Image::ARGB, e.ed->getWidth(), e.ed->getHeight(), true);
+    {
+        juce::Graphics g (image);
+        e.ed->paintEntireComponent (g, true);
+    }
+    e.ed->getHeader().viewSwitch.button (0).triggerClick(); // SIMPLE
+    pump();
+    CHECK (adv.focusedSource() == ModSource::None);
+}
+
+FM_TEST ("modui", "Route list: the count badge opens every route of the knob; each row edits its own route, also with the same source and destination twice")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    e.edit ([] (Preset& p) {
+        clearRoutes (p);
+        auto set = [&p] (int j, ModSource s, int target, float depth, bool on) {
+            auto& m = p.data.sound.matrix[(size_t) j];
+            m.source = s; m.target = (int16_t) target; m.depth = depth; m.enabled = on;
+        };
+        set (1, ModSource::LFO1, pc::filterCutoff, 0.3f, true);
+        set (2, ModSource::Velocity, pc::filterRes, 0.4f, true);
+        set (4, ModSource::LFO1, pc::filterCutoff, 0.1f, false); // the same pair again, switched off
+        set (7, ModSource::ModWheel, pc::filterCutoff, -0.5f, true);
+    });
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::sourcesPage);
+    adv.refresh (e.preset());
+    auto* cutoff = findKnob (adv, pc::filterCutoff);
+    if (cutoff == nullptr) { CHECK (false); return; }
+    CHECK (cutoff->routeBadgeShown() && cutoff->ring().routeCount == 3);
+
+    // the badge belongs to the handle layer; a press and release there opens the list and changes nothing
+    const auto badge = cutoff->routeBadgeCentre();
+    auto* hit = adv.getComponentAt (adv.getLocalPoint (cutoff, badge).roundToInt());
+    CHECK (hit != nullptr && hit != &cutoff->slider && hit->getParentComponent() == cutoff);
+    if (hit == nullptr) return;
+    const auto event = [&] (juce::ModifierKeys mods) {
+        const auto now = juce::Time::getCurrentTime();
+        const auto pos = hit->getLocalPoint (cutoff, badge);
+        return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), pos, mods, juce::MouseInputSource::defaultPressure,
+                                 juce::MouseInputSource::defaultOrientation, juce::MouseInputSource::defaultRotation,
+                                 juce::MouseInputSource::defaultTiltX, juce::MouseInputSource::defaultTiltY, hit, hit, now, pos, now, 1, false);
+    };
+    const auto matrixOf = [&e] { return e.preset().data.sound.matrix; };
+    const auto sameRoute = [] (const ModSlot& a, const ModSlot& b) {
+        return a.source == b.source && a.target == b.target && a.depth == b.depth && a.enabled == b.enabled && a.polarity == b.polarity && a.curve == b.curve;
+    };
+    const auto before = matrixOf();
+    hit->mouseDown (event (juce::ModifierKeys::leftButtonModifier));
+    hit->mouseUp (event (juce::ModifierKeys::leftButtonModifier));
+    for (int j = 0; j < kNumModRoutes; ++j) CHECK (sameRoute (matrixOf()[(size_t) j], before[(size_t) j]));
+    auto* popup = adv.routePopup().get();
+    CHECK (popup != nullptr);
+    if (popup == nullptr) return;
+
+    // every route into the knob, whatever source is selected (also the one that is off)
+    adv.selectSource (ModSource::ModWheel);
+    popup = adv.routePopup().get();
+    CHECK (popup != nullptr && popup->numRows() == 3);
+    if (popup == nullptr || popup->numRows() != 3) return;
+    CHECK (popup->routeOfRow (0) == 1 && popup->routeOfRow (1) == 4 && popup->routeOfRow (2) == 7);
+    CHECK (adv.getLocalBounds().contains (popup->cardBounds())); // inside the page: nothing scrolls
+    CHECK (popup->onButton (1)->getButtonText() == "Off" && popup->polarityButton (0)->getButtonText() == "Bi" && popup->polarityButton (2)->getButtonText() == "Uni");
+
+    // the second row (the second LFO 1 > Cutoff): only that route
+    popup->amountSlider (1)->setValue (-35.0, juce::sendNotificationSync);
+    CHECK (std::fabs (matrixOf()[4].depth + 0.35f) < 1e-6f);
+    CHECK (std::fabs (matrixOf()[1].depth - 0.3f) < 1e-6f);  // the first route of the same pair
+    CHECK (std::fabs (matrixOf()[2].depth - 0.4f) < 1e-6f);  // a route into another knob
+    CHECK (std::fabs (matrixOf()[7].depth + 0.5f) < 1e-6f);
+
+    // on / off and polarity
+    popup = adv.routePopup().get();
+    popup->onButton (1)->onClick();
+    pump();
+    popup = adv.routePopup().get();
+    popup->polarityButton (2)->onClick();
+    pump();
+    CHECK (matrixOf()[4].enabled && matrixOf()[7].polarity == RoutePolarity::Bipolar && matrixOf()[1].polarity == RoutePolarity::Auto && matrixOf()[1].enabled);
+
+    // remove the first row: the other routes keep their numbers, and the next edit goes to the right one
+    popup = adv.routePopup().get();
+    popup->removeButton (0)->onClick();
+    pump();
+    popup = adv.routePopup().get();
+    CHECK (ui::modui::routeIsEmpty (matrixOf()[1]) && matrixOf()[4].source == ModSource::LFO1 && matrixOf()[7].source == ModSource::ModWheel);
+    CHECK (popup != nullptr && popup->numRows() == 2);
+    if (popup == nullptr || popup->numRows() != 2) return;
+    CHECK (popup->routeOfRow (0) == 4 && popup->routeOfRow (1) == 7);
+    popup->amountSlider (1)->setValue (20.0, juce::sendNotificationSync);
+    CHECK (std::fabs (matrixOf()[7].depth - 0.2f) < 1e-6f && std::fabs (matrixOf()[4].depth + 0.35f) < 1e-6f && std::fabs (matrixOf()[2].depth - 0.4f) < 1e-6f);
+
+    // a change made elsewhere shows in the open list
+    e.edit ([] (Preset& p) { p.data.sound.matrix[4].depth = 0.9f; });
+    adv.refresh (e.preset());
+    popup = adv.routePopup().get();
+    CHECK (popup != nullptr && std::fabs (popup->amountSlider (0)->getValue() - 90.0) < 1e-4);
+
+    // Matrix: closes, and shows the Matrix page
+    popup->matrixButton (1)->onClick();
+    pump();
+    CHECK (! adv.routePopup().isOpen());
+    CHECK (adv.tabs.getCurrentTabIndex() == ui::AdvancedPage::filterModTab && adv.modulationTab().page() == ui::ModulationTab::matrixPage);
+
+    // Escape closes it; so does leaving the page
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::sourcesPage);
+    adv.refresh (e.preset());
+    cutoff = findKnob (adv, pc::filterCutoff);
+    if (cutoff == nullptr) { CHECK (false); return; }
+    adv.showKnobRoutes (*cutoff);
+    popup = adv.routePopup().get();
+    CHECK (popup != nullptr);
+    if (popup == nullptr) return;
+    CHECK (! popup->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey))); // other keys stay the host's
+    CHECK (popup->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)) && ! adv.routePopup().isOpen());
+    adv.showKnobRoutes (*cutoff);
+    CHECK (adv.routePopup().isOpen());
+    juce::Image image (juce::Image::ARGB, e.ed->getWidth(), e.ed->getHeight(), true);
+    {
+        juce::Graphics g (image);
+        e.ed->paintEntireComponent (g, true);
+    }
+    e.ed->getHeader().viewSwitch.button (0).triggerClick(); // SIMPLE
+    pump();
+    CHECK (! adv.routePopup().isOpen());
+}
+
+FM_TEST ("modui", "About: the logo opens it inside the editor; version and build kind come from the build; nothing is fetched until the button is pressed")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    const auto info = FmlumeAudioProcessorEditor::productInfo (juce::AudioProcessor::wrapperType_VST3);
+    CHECK (info.id == "fmlume" && info.name == "FMLUME" && info.format == "VST3");
+    CHECK (info.version == juce::String (FMLUME_TEST_VERSION)); // the CMake project version
+    CHECK (info.kind != ui::kit::BuildKind::release);           // a development build never calls itself a release
+    CHECK (info.commit.isNotEmpty() && ui::kit::isAllowedLink (info.productUrl) && ui::kit::isAllowedLink (info.guideUrl));
+    CHECK (ui::kit::versionInfoText (info).contains ("FMLUME " + info.version));
+
+    auto* logo = &e.ed->getHeader().kitHeader().logoButton();
+    CHECK (logo != nullptr && logo->isVisible() && logo->getTooltip() == "About FMLUME");
+    CHECK (! e.ed->aboutLauncher().isOpen());
+    if (logo != nullptr && logo->onClick) logo->onClick();
+    CHECK (e.ed->aboutLauncher().isOpen());
+    e.ed->aboutLauncher().close();
+
+    auto fetches = std::make_shared<std::atomic<int>> (0);
+    const ui::kit::FetchFunction slow = [fetches] (const juce::String&, int, int, ui::kit::FetchCancel& cancel) {
+        ++*fetches;
+        for (int i = 0; i < 100 && ! cancel.cancelled(); ++i) juce::Thread::sleep (10);
+        return ui::kit::FetchResponse {};
+    };
+    e.ed->showAbout (slow);
+    auto* panel = e.ed->aboutLauncher().get();
+    CHECK (panel != nullptr && fetches->load() == 0);
+    if (panel == nullptr) return;
+    CHECK (panel->updateResult().state == ui::kit::UpdateState::notChecked);
+    juce::Image image (juce::Image::ARGB, e.ed->getWidth(), e.ed->getHeight(), true);
+    {
+        juce::Graphics g (image);
+        e.ed->paintEntireComponent (g, true);
+    }
+    pump();
+    CHECK (fetches->load() == 0); // opening and drawing fetch nothing
+
+    // this product's entry in versions.json: a newer release, the release of this version, no entry
+    const auto json = [] (const juce::String& version) {
+        return juce::String (R"({"schemaVersion":1,"products":{"fmlume":{"name":"FMLUME","version":")") + version
+             + R"(","releaseDate":"2027-01-01","minimumMacOS":"12.0","architectures":["arm64","x86_64"],)"
+               R"("productUrl":"https://cheebow.info/AudioPlugins/fmlume/","downloadUrl":"https://cheebow.info/AudioPlugins/fmlume/",)"
+               R"("releaseNotesUrl":"https://github.com/cheebow/FMLUME/releases/tag/v1"}}})";
+    };
+    const ui::kit::SystemInfo system { "14.0", "arm64" };
+    CHECK (ui::kit::evaluateVersions (json ("9.0.0"), info, system).state == ui::kit::UpdateState::updateAvailable);
+    CHECK (ui::kit::evaluateVersions (json (info.version), info, system).state == ui::kit::UpdateState::releaseOfThisVersion); // never "up to date" for a Dev / Trial build
+    CHECK (ui::kit::evaluateVersions (R"({"schemaVersion":1,"products":{}})", info, system).state == ui::kit::UpdateState::productMissing);
+
+    // closing while it checks (Escape, or the editor going) is safe and leaves the state alone
+    juce::MemoryBlock stateBefore, stateAfter;
+    e.processor.getStateInformation (stateBefore);
+    panel->checkNow();
+    CHECK (panel->updateResult().state == ui::kit::UpdateState::checking);
+    CHECK (! panel->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)));
+    CHECK (panel->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)) && ! e.ed->aboutLauncher().isOpen());
+    CHECK (fetches->load() <= 1);
+    {
+        Editor other;
+        if (other.ed != nullptr)
+        {
+            other.ed->showAbout (slow);
+            other.ed->aboutLauncher().get()->checkNow();
+        }
+    }
+    pump();
+    e.processor.getStateInformation (stateAfter);
+    CHECK (stateBefore == stateAfter);
 }

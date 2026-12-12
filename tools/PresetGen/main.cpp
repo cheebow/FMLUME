@@ -110,12 +110,17 @@ int main (int argc, char** argv)
     }
     const std::string outDir = argc > 1 ? argv[1] : "Resources/Presets";
     const bool check = argc > 2 && std::string (argv[2]) == "--check";
+    // "--added": writes only the presets added after 0.1.x (marked by the factory with the day they were
+    // added) and leaves every other file in the folder alone. The 152 presets of 0.1.x are not written
+    // again: their files are the released sounds, and a rebuild may differ in the last digit of a float
+    // (docs/DECISIONS.md D-087). Without it the whole bank is written, as before.
+    const bool addedOnly = argc > 2 && std::string (argv[2]) == "--added";
     auto bank = gen::buildFactory();
     std::map<int, int> perCategory;
     int problems = 0;
     std::error_code ec;
     fs::create_directories (outDir, ec);
-    if (! check)
+    if (! check && ! addedOnly)
         for (auto& it : fs::directory_iterator (outDir, ec))
             if (it.path().extension() == ".fmlume") fs::remove (it.path(), ec);
 
@@ -129,8 +134,12 @@ int main (int argc, char** argv)
         std::snprintf (num, sizeof (num), "%02d", number);
         p.meta.patchId = "factory." + catSlug + "." + num + "." + slug (p.meta.displayName);
         p.meta.author = "FMLUME Factory";
-        p.meta.createdAt = p.meta.modifiedAt = "2026-11-23T00:00:00Z";
-        p.meta.pluginVersion = FMLUME_VERSION_STRING;
+        // A preset added later keeps the version it was added in (the factory marks it with the day); the 0.1.x bank is
+        // stamped with the running version, as it always was.
+        const bool added = p.meta.createdAt == gen::kAddedIn020;
+        if (addedOnly && ! added) continue; // counted for its number, not built
+        p.meta.createdAt = p.meta.modifiedAt = added ? gen::kAddedIn020 : "2026-11-23T00:00:00Z";
+        p.meta.pluginVersion = added ? "0.2.0" : FMLUME_VERSION_STRING;
         if (p.meta.tags.empty() || p.meta.description.empty()) { std::printf ("PROBLEM %s: missing tags / description\n", p.meta.displayName.c_str()); ++problems; }
 
         // Time-based FX and Drive/EQ stay available (wet / gain 0 when unused) so the FX quick controls always respond.
@@ -150,7 +159,8 @@ int main (int argc, char** argv)
         // screening (scripts/audition.py) measured no audible change, so the first carrier's own feedback
         // is added: it always turns the tone edgier (docs/DECISIONS.md D-054).
         static const char* const kCharacterNeedsEdge[] = { "Chip Hero Arp", "Wood Bell", "Thumb Piano", "Analog Horns", "Toy Piano",
-                                                           "Nylon Fingers", "Tine Pluck", "Sub Drop", "Pendulum Arp" };
+                                                           "Nylon Fingers", "Tine Pluck", "Sub Drop", "Pendulum Arp",
+                                                           "Steel Pick Pluck", "Ping Pong Pulse Pluck" /* added in 0.2.0 */ };
         for (const char* name : kCharacterNeedsEdge)
             if (p.meta.displayName == name)
                 for (int k = 0; k < kNumOps; ++k)

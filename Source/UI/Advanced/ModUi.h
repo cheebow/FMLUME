@@ -22,8 +22,12 @@ int addRoute (fmlume::Preset&, fmlume::ModSource, int code, float depth = kNewRo
 juce::String routeProblem (const fmlume::Preset&, const fmlume::HostParams&, int j);
 // What route j does, for a working route ("+25 % of the range").
 juce::String routeEffect (const fmlume::ModSlot&);
-// Range of the working routes into `code` (normalised offsets from the stored value: low <= 0 <= high).
-ModelKnob::Ring ringRange (const fmlume::Preset&, int code);
+// Range of the working routes into `code` (normalised offsets from the stored value: low <= 0 <= high), the handles
+// to show for the source focus (none selected: only for a single route; a source selected: its routes), the number
+// of routes into the knob and whether the selected source is among them (PS-002 R32).
+ModelKnob::Ring ringRange (const fmlume::Preset&, int code, const kit::ModFocus& focus = {});
+// Whether route m reads its source both ways (its polarity, or the source's own when Auto).
+bool routeReadsBipolar (const fmlume::ModSlot&);
 juce::String sourceName (fmlume::ModSource);
 juce::String shortSourceName (fmlume::ModSource);
 // Global / Voice (D-082): "Voice" when the route runs for each note, "Global" otherwise; and a short line that
@@ -41,7 +45,9 @@ void fillDestinations (juce::ComboBox&, const fmlume::Preset&);
 juce::PopupMenu destinationMenu (const fmlume::Preset&, fmlume::ModSource); // the same list, for a chip (loops greyed)
 } // namespace modui
 
-// The source chips. Drag one onto a knob to add a route; click one for a list of destinations.
+// The source chips. Drag one onto a knob to add a route. Click one to select that source (the source focus, PS-002
+// R32): the knobs it moves stand out and the handles on the rings are its routes only; ALL at the left, the same chip
+// again or Escape show every source again. Right-click one for a list of destinations (a click, before the focus).
 class ModSourceBar final : public juce::Component
 {
 public:
@@ -52,7 +58,15 @@ public:
     // used: sources of working routes; live values 0..1 for the small level bars
     void refresh (const fmlume::Preset&);
     void tickLive();
-    std::function<void (fmlume::ModSource, juce::Component&)> onChipClicked;
+    std::function<void (fmlume::ModSource, juce::Component&)> onChipClicked; // select / release the source
+    std::function<void (fmlume::ModSource, juce::Component&)> onChipMenu;    // right-click: the destinations
+    std::function<void()> onAllClicked;
+    // The selected source (None: all), for drawing. The page owns the focus.
+    void setFocus (fmlume::ModSource selected);
+    fmlume::ModSource focusSource() const { return selected; }
+    juce::Component& allChip();
+    // A click as the mouse does it (tests): left = select, right = the destinations.
+    void clickChip (int i, bool rightButton = false);
     static constexpr int kHeight = 38; // a caption for each group (Global, Voice, Macros) over the chips
     int numChips() const { return (int) chips.size(); }
     juce::Component& chip (int i);
@@ -62,8 +76,9 @@ private:
     struct Chip;
     Ctx& ctx;
     std::vector<std::unique_ptr<Chip>> chips;
+    std::unique_ptr<Chip> all; // ALL (source None): shows every source's routes
     juce::Label groupLabel[3];
-    juce::Label hint;
+    fmlume::ModSource selected = fmlume::ModSource::None;
 };
 
 // The 16 routes. One row: On, Source, Global / Voice, Destination, Amount, Polarity, Curve, remove, and what the

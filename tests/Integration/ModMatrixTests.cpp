@@ -109,21 +109,30 @@ FM_TEST ("integration", "Mod Matrix: a sound that uses nothing new is written ex
     CHECK (text.find ("matrixExtra") == std::string::npos);
     CHECK (text.find ("modEnv2") == std::string::npos);
     CHECK (text.find ("\"polarity\": \"auto\"") == std::string::npos);
-    // every factory preset reads and writes back without any new key
+    // every factory preset of 0.1.x (152, stamped 0.1.0) reads and writes back without any new key. The presets
+    // added in 0.2.0 (D-087) may use the new routes and sources: they are only counted here.
     PresetManager pm;
     std::vector<std::string> errors;
     const int count = pm.loadFactoryDirectory (std::string (FMLUME_SOURCE_DIR) + "/Resources/Presets", &errors);
     CHECK (count > 100);
-    int newKeys = 0;
+    int newKeys = 0, released = 0, added = 0;
     for (int i = 0; i < count; ++i)
     {
         Preset f;
         if (! pm.load (i, f)) continue;
         const std::string t = toJson (f);
+        if (f.meta.pluginVersion != "0.1.0")
+        {
+            ++added;
+            continue;
+        }
+        ++released;
         if (t.find ("matrixExtra") != std::string::npos || t.find ("modEnv2") != std::string::npos) ++newKeys;
         for (int r = kNumModSlots; r < kNumModRoutes; ++r) CHECK (! f.data.sound.matrix[(size_t) r].enabled);
     }
     CHECK (newKeys == 0);
+    CHECK (released == 152);
+    CHECK (added == 24);
 }
 
 FM_TEST ("integration", "Mod Matrix: unknown polarity names and too many extra routes are handled like other unknown data")

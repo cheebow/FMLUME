@@ -18,9 +18,19 @@ AdvancedPage::AdvancedPage (Ctx& c) : ctx (c), operators (c), modulation (c), fx
     tabs.getTabbedButtonBar().setMinimumTabScaleFactor (0.6);
     addAndMakeVisible (tabs);
     addChildComponent (chips);
-    chips.onChipClicked = [this] (ModSource s, juce::Component& chip) {
+    // a click selects the source (the focus); a right-click lists the destinations (a click, before the focus)
+    chips.onChipClicked = [this] (ModSource s, juce::Component&) { selectSource (s); };
+    chips.onAllClicked = [this] { releaseFocus(); };
+    chips.onChipMenu = [this] (ModSource s, juce::Component& chip) {
         kit::showMenu (modui::destinationMenu (ctx.snapshot(), s), chip, [this, s] (int result) { applySourceMenu (s, result); },
                        juce::PopupMenu::Options().withTargetComponent (&chip));
+    };
+    modFocus().onChange = [this] {
+        chips.setFocus (focusedSource());
+        updateRings (ctx.snapshot());
+        const auto s = focusedSource();
+        ctx.say (s == ModSource::None ? juce::String ("All sources: every route is shown.")
+                                      : modui::sourceName (s) + " selected: the handles on the rings are its routes. ALL, the chip again or Esc shows every source.");
     };
     modulation.onPageChanged = [this] { updateSourceBar(); };
     ranges.assign ((size_t) pc::total, {});
@@ -54,13 +64,32 @@ void AdvancedPage::resized()
 void AdvancedPage::visibilityChanged()
 {
     if (isVisible()) startTimerHz (30);
-    else stopTimer();
+    else
+    {
+        stopTimer();
+        popup.close(); // the routes are edited on this page only
+    }
+}
+
+ModSource AdvancedPage::focusedSource() const
+{
+    const int v = modFocus().source().getIntValue();
+    return modFocus().active() && v > 0 && v < (int) ModSource::Count ? (ModSource) v : ModSource::None;
+}
+
+void AdvancedPage::selectSource (ModSource source) { modFocus().toggle (focusKey (source)); } // the same source again: released
+
+bool AdvancedPage::releaseFocus()
+{
+    if (! modFocus().active()) return false;
+    modFocus().clear();
+    return true;
 }
 
 void AdvancedPage::refresh (const Preset& p)
 {
     const int tab = tabs.getCurrentTabIndex();
-    if (tab != seenTab) { seenTab = tab; updateSourceBar(); }
+    if (tab != seenTab) { seenTab = tab; updateSourceBar(); popup.close(); }
     // Only the visible tab is refreshed; switching tabs refreshes through the editor timer.
     switch (tab)
     {
@@ -76,7 +105,8 @@ void AdvancedPage::refresh (const Preset& p)
 
 void AdvancedPage::updateRings (const Preset& p)
 {
-    for (int c = 0; c < pc::total; ++c) ranges[(size_t) c] = isModTarget (c) ? modui::ringRange (p, c) : ModelKnob::Ring {};
+    for (int c = 0; c < pc::total; ++c) ranges[(size_t) c] = isModTarget (c) ? modui::ringRange (p, c, modFocus()) : ModelKnob::Ring {};
+    popup.refresh(); // an open list of routes follows the model
     timerCallback();
 }
 
@@ -279,9 +309,10 @@ juce::String AdvancedPage::routeHandleText (const ModelKnob& knob, int route)
          + modui::depthText (m.depth);
 }
 
-void AdvancedPage::dragRouteDepth (ModelKnob& knob, int route, float depth, bool finished)
+void AdvancedPage::dragRouteDepth (ModelKnob& knob, int route, float depth, bool finished) { setRouteDepth (knob.getCode(), route, depth, finished); }
+
+void AdvancedPage::setRouteDepth (int code, int route, float depth, bool finished)
 {
-    const int code = knob.getCode();
     if (code < 0 || route < 0 || route >= kNumModRoutes) return;
     depth = juce::jlimit (-1.0f, 1.0f, depth);
     bool same = true;
@@ -293,8 +324,63 @@ void AdvancedPage::dragRouteDepth (ModelKnob& knob, int route, float depth, bool
     });
     if (same) return;
     updateRings (ctx.snapshot());
-    ctx.say (routeHandleText (knob, route));
+    const auto p = ctx.snapshot();
+    ctx.say ("Route " + juce::String (route + 1) + ": " + modui::sourceName (p.data.sound.matrix[(size_t) route].source) + " > " + utf8 (paramDisplayName (code)) + " "
+             + modui::depthText (p.data.sound.matrix[(size_t) route].depth));
     if (finished && ctx.refreshAll) ctx.refreshAll(); // the Matrix and the chips show the new amount
+}
+
+void AdvancedPage::showRouteInMatrix (int route)
+{
+    popup.close();
+    tabs.setCurrentTabIndex (filterModTab);
+    modulation.showPage (ModulationTab::matrixPage);
+    modulation.matrix().highlight (route);
+    if (ctx.refreshAll) ctx.refreshAll();
+}
+
+kit::ModRoutePopup::Callbacks AdvancedPage::routePopupCallbacks (int code)
+{
+    kit::ModRoutePopup::Callbacks c;
+    // every route into this knob: also those switched off or doing nothing now, whatever source is selected
+    c.rows = [this, code] {
+        std::vector<kit::ModRouteRow> rows;
+        const Preset p = ctx.snapshot();
+        for (int j = 0; j < kNumModRoutes; ++j)
+        {
+            const auto& m = p.data.sound.matrix[(size_t) j];
+            if (m.target != code || modui::routeIsEmpty (m)) continue;
+            const auto group = modui::sourceGroup (m.source);
+            rows.push_back ({ j, modui::sourceName (m.source), m.depth, m.enabled, true, modui::routeReadsBipolar (m),
+                              group == modui::SourceGroup::voice ? col::good : group == modui::SourceGroup::macro ? col::violet : col::accent });
+        }
+        return rows;
+    };
+    // Every action names its route (the slot number, which does not move when another route is removed) and is
+    // dropped if that slot no longer leads to this knob.
+    const auto change = [this, code] (int route, const std::function<void (ModSlot&)>& fn) {
+        if (route < 0 || route >= kNumModRoutes) return;
+        ctx.edit ([&] (Preset& p) {
+            auto& m = p.data.sound.matrix[(size_t) route];
+            if (m.target == code && ! modui::routeIsEmpty (m)) fn (m);
+        });
+        if (ctx.refreshAll) ctx.refreshAll();
+    };
+    c.setAmount = [this, code] (int route, float depth) { setRouteDepth (code, route, depth, false); };
+    c.endAmount = [this, code] (int route, float depth) { setRouteDepth (code, route, depth, true); if (ctx.refreshAll) ctx.refreshAll(); };
+    // Uni / Bi here set the polarity outright; Auto (the source's own) stays available in the Matrix and the knob menu
+    c.setBipolar = [change] (int route, bool bipolar) { change (route, [bipolar] (ModSlot& m) { m.polarity = bipolar ? RoutePolarity::Bipolar : RoutePolarity::Unipolar; }); };
+    c.setOn = [change] (int route, bool on) { change (route, [on] (ModSlot& m) { m.enabled = on; }); };
+    c.remove = [change] (int route) { change (route, [] (ModSlot& m) { m = ModSlot {}; }); };
+    c.showInMatrix = [this] (int route) { showRouteInMatrix (route); };
+    return c;
+}
+
+void AdvancedPage::showKnobRoutes (ModelKnob& knob)
+{
+    const int code = knob.getCode();
+    if (code < 0) return;
+    popup.show (*this, getLocalArea (&knob, knob.getLocalBounds()), utf8 (paramDisplayName (code)), routePopupCallbacks (code));
 }
 
 void AdvancedPage::showKnobMenu (ModelKnob& knob)
@@ -320,10 +406,7 @@ void AdvancedPage::applyKnobMenu (ModelKnob& knob, int result)
     if (j < 0 || j >= kNumModRoutes) return;
     if (action == kShowInMatrix)
     {
-        tabs.setCurrentTabIndex (filterModTab);
-        modulation.showPage (ModulationTab::matrixPage);
-        modulation.matrix().highlight (j);
-        if (ctx.refreshAll) ctx.refreshAll();
+        showRouteInMatrix (j);
         return;
     }
     ctx.edit ([&] (Preset& p) {

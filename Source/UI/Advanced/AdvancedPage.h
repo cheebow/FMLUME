@@ -32,6 +32,15 @@ public:
     // sounds, or the value is off the knob's), held 0.3 s so that it does not blink at a zero crossing (PS-002 R20).
     void updateLive (juce::uint32 nowMs);
     juce::String routeHandleText (const ModelKnob& knob, int route) override;
+    // The routes of one knob (the count badge, PS-002 R33): every route into it, whatever source is selected. Each
+    // row works on its route number, so two routes with the same source and destination are edited one by one.
+    void showKnobRoutes (ModelKnob& knob) override;
+    kit::ModRoutePopup::Callbacks routePopupCallbacks (int code);
+    kit::ModRoutePopupLauncher& routePopup() noexcept { return popup; }
+    // The source focus: a chip click selects / releases, ALL and Escape release. True when something was released.
+    void selectSource (fmlume::ModSource source);
+    bool releaseFocus();
+    fmlume::ModSource focusedSource() const;
 
     // The menus, separately from showing them (tests apply a result directly).
     juce::PopupMenu buildKnobMenu (int code);
@@ -53,6 +62,9 @@ private:
     void updateSourceBar();
     void updateRings (const fmlume::Preset&);
     void routeAdded (int route, fmlume::ModSource source, int code);
+    void setRouteDepth (int code, int route, float depth, bool finished);
+    void showRouteInMatrix (int route);
+    kit::ModRoutePopupLauncher popup;
     Ctx& ctx;
     OperatorsTab operators;
     ModulationTab modulation;

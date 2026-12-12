@@ -6,6 +6,7 @@
 #include "UI/Common/Header.h"
 #include "UI/Simple/SimplePage.h"
 
+#include <cheebow/audio/ui/About.h>
 #include <cheebow/audio/ui/Popups.h>
 
 class FmlumeAudioProcessorEditor final : public juce::AudioProcessorEditor,
@@ -27,6 +28,13 @@ public:
     ui::AdvancedPage& getAdvanced() noexcept { return advanced; }
     juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
     void openSaveDialog() { savePresetDialog(); }
+    // About (a click on the logo or the product name): version, build kind (Release / Trial / Dev), format, licences
+    // and the manual update check (nothing is fetched until its button is pressed).
+    static ui::kit::ProductInfo productInfo (juce::AudioProcessor::WrapperType);
+    void showAbout (ui::kit::FetchFunction fetch = ui::kit::fetchHttps);
+    ui::kit::AboutLauncher& aboutLauncher() noexcept { return about; }
+    // Escape releases the source focus (taken only while a source is selected; every other key is the host's).
+    bool keyPressed (const juce::KeyPress&) override;
 
 private:
     void timerCallback() override;
@@ -57,6 +65,7 @@ private:
     ui::kit::StatusLine status;
     ui::kit::DialogOwner dialogs { *this }; // Save Preset, Overwrite preset?: closed unanswered when the editor goes
     std::unique_ptr<juce::FileChooser> chooser;
+    ui::kit::AboutLauncher about;
     // The host keeps its keys (docs/DECISIONS.md D-043, D-049): only text fields hold the keyboard. The editor itself
     // is the sink: it accepts focus but handles no key, so keys go to the host. Declared last: removed first.
     ui::kit::KeyboardFocusGuard focusGuard { *this, *this };

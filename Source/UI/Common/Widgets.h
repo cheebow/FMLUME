@@ -66,12 +66,21 @@ public:
     virtual void dragRouteDepth (ModelKnob& knob, int route, float depth, bool finished) = 0;
     // Hover text of a route's handle ("LFO 1 > Cutoff +25 %").
     virtual juce::String routeHandleText (const ModelKnob& knob, int route) = 0;
+    // The count badge of a knob with several routes was clicked: show all the routes of that knob (PS-002 R33).
+    virtual void showKnobRoutes (ModelKnob& knob) = 0;
+    // The source focus (screen state only: neither in the preset nor in the saved state; PS-002 R32). While a source
+    // is selected, only its routes have handles; the knobs it moves stand out and the other rings are dimmed.
+    // The key of a source is its ModSource number as text.
+    kit::ModFocus& modFocus() noexcept { return focus; }
+    const kit::ModFocus& modFocus() const noexcept { return focus; }
+    static juce::String focusKey (fmlume::ModSource s) { return juce::String ((int) s); }
     void registerKnob (ModelKnob& k);
     void unregisterKnob (ModelKnob& k);
     const std::vector<ModelKnob*>& modKnobs() const { return knobs; }
 
 private:
     std::vector<ModelKnob*> knobs;
+    kit::ModFocus focus;
 };
 
 // Knob bound to one canonical-model parameter code (edits go through the PatchController).
@@ -101,10 +110,17 @@ public:
         bool shown = false;
         float low = 0.0f, high = 0.0f, live = 0.0f;
         bool liveShown = false; // the live dot: only while the audio runs and something moves the value (PS-002 R20)
+        // Handles: with no source selected, only when the knob has one working route (several: the count badge
+        // instead, never stacked handles); with a source selected, that source's routes only (PS-002 R32).
         std::vector<Handle> handles;
+        int routeCount = 0;   // every route into this knob (also those switched off): 2 or more show the count badge
+        bool focused = false; // the selected source has a working route here: drawn strong
+        bool dimmed = false;  // a source is selected and has no route here: drawn dim
+        float focusLow = 0.0f, focusHigh = 0.0f; // the range of the selected source's routes only
         bool operator== (const Ring& o) const
         {
-            return shown == o.shown && low == o.low && high == o.high && live == o.live && liveShown == o.liveShown && handles == o.handles;
+            return shown == o.shown && low == o.low && high == o.high && live == o.live && liveShown == o.liveShown && handles == o.handles
+                && routeCount == o.routeCount && focused == o.focused && dimmed == o.dimmed && focusLow == o.focusLow && focusHigh == o.focusHigh;
         }
     };
     void setRing (const Ring& r);
@@ -115,6 +131,9 @@ public:
     int handleAt (juce::Point<float> pos) const { return handleLayer.handleAt (pos); }
     juce::Point<float> handlePoint (int route) const { return handleLayer.handlePoint (route); } // this knob's coordinates
     int activeHandle() const { return handleLayer.activeHandle(); }
+    // The count badge (two or more routes; at the bottom of the ring). A click shows all the routes of this knob.
+    bool routeBadgeShown() const { return handleLayer.badgeShown(); }
+    juce::Point<float> routeBadgeCentre() const { return handleLayer.badgeCentre(); } // this knob's coordinates
     // Mouse on a handle (the handle layer calls these; tests too). dy: pixels moved down since the press.
     void beginHandleDrag (int route) { handleLayer.beginDrag (route); }
     void handleDragged (float dy, bool fine) { handleLayer.dragTo (dy, fine); }

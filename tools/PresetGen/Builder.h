@@ -13,6 +13,9 @@ namespace gen
 using namespace fmlume;
 using Map = std::initializer_list<std::pair<int, float>>;
 
+// The mark of a preset added in 0.2.0 (its creation day): fmlume-presetgen --added writes only these.
+inline constexpr const char* kAddedIn020 = "2026-12-12T00:00:00Z";
+
 inline int E (int from, int to) { return pc::edge (from - 1, to - 1); }
 inline int O (int op, int field) { return pc::op (op - 1, field); }
 inline int FX (FxType t, int p) { return pc::fx (t, p); }
@@ -58,6 +61,13 @@ struct B
     B& modEnv (float a, float dcy, float s, float r) { e().modEnv = { a, dcy, s, r }; return *this; }
     B& mod (int slot, ModSource src, int target, float depth) { setModSlot (d().sound, slot, src, target, depth); return *this; }
     B& bend (float semis) { e().pitchBendRange = semis; return *this; }
+    // 0.2.0: Mod Envelope 2, the per-note Voice LFO / Voice Mod Envelope and a route's polarity (D-081, D-082).
+    // Routes 9-16 are slots 8-15 of mod().
+    B& modEnv2 (float a, float dcy, float s, float r) { e().modEnv2 = { a, dcy, s, r }; return *this; }
+    B& voiceLfo (float rate, LfoShape shape = LfoShape::Sine, bool retrig = false) { auto& l = e().voiceLfo; l.rateHz = rate; l.shape = shape; l.retrig = retrig; l.sync = false; return *this; }
+    B& voiceEnv (float a, float dcy, float s, float r) { e().voiceModEnv = { a, dcy, s, r }; return *this; }
+    B& pol (int slot, RoutePolarity p) { d().sound.matrix[(size_t) slot].polarity = p; return *this; }
+    B& curve (int slot, Curve c) { d().sound.matrix[(size_t) slot].curve = c; return *this; }
 
     // ---- macros 5..8 (category macros). u = unipolar "add from zero" mappings.
     B& m (int macro, Map maps) { auto& mc = d().sound.macros[(size_t) (macro - 1)]; mc = Macro {}; for (auto& kv : maps) addMapping (mc, kv.first, kv.second); return *this; }

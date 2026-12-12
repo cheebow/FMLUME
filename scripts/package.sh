@@ -38,6 +38,7 @@ cmake -S "$ROOT" -B "$BUILD" -G "Unix Makefiles" \
       -DFMLUME_DISTRIBUTION_BUILD=ON \
       -DFMLUME_DEV_BUILD=OFF \
       -DFMLUME_COPY_PLUGIN=OFF \
+      -DCHEEBOW_BUILD_KIND="${BUILD_KIND:-Release}" \
       -DCHEEBOW_FORBID_PLUGIN_COPY=ON \
       -DFMLUME_BUILD_TESTS=OFF > "$BUILD/configure.log" 2>&1 || { tail -30 "$BUILD/configure.log"; exit 1; }
 cmake --build "$BUILD" --target FMLUME_VST3 FMLUME_AU FMLUME_Standalone \

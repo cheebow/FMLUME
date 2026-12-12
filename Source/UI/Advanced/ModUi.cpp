@@ -248,22 +248,36 @@ juce::String routeProblem (const Preset& p, const HostParams& host, int j)
     return {};
 }
 
-ModelKnob::Ring ringRange (const Preset& p, int code)
+bool routeReadsBipolar (const ModSlot& m) { return readsBipolar (m); }
+
+ModelKnob::Ring ringRange (const Preset& p, int code, const kit::ModFocus& focus)
 {
     ModelKnob::Ring r;
     if (code < 0) return r;
     const HostParams none;
+    std::vector<kit::ModKnobRoute> working;
     for (int j = 0; j < kNumModRoutes; ++j)
     {
         const auto& m = p.data.sound.matrix[(size_t) j];
-        if (m.target != code || ! routeProblem (p, none, j).isEmpty() || routeIsEmpty (m)) continue;
+        if (m.target != code || routeIsEmpty (m)) continue;
+        ++r.routeCount; // also a route that is switched off: the count is what the popup lists
+        if (! routeProblem (p, none, j).isEmpty()) continue;
         const float lo = readsBipolar (m) ? -1.0f : 0.0f;
         const float a = m.depth * lo, b = m.depth;
+        const auto key = ModHost::focusKey (m.source);
         r.shown = true;
         r.low += std::min (a, b);
         r.high += std::max (a, b);
-        r.handles.push_back ({ j, m.depth });
+        if (focus.isSource (key))
+        {
+            r.focused = true;
+            r.focusLow += std::min (a, b);
+            r.focusHigh += std::max (a, b);
+        }
+        working.push_back ({ j, key, m.depth });
     }
+    for (const auto& h : kit::visibleHandles (working, focus)) r.handles.push_back ({ h.route, h.amount });
+    r.dimmed = r.shown && focus.active() && ! r.focused;
     return r;
 }
 
@@ -291,19 +305,41 @@ struct ModSourceBar::Chip final : public juce::Component, public juce::SettableT
 {
     Chip (ModSourceBar& o, ModSource s) : owner (o), source (s)
     {
-        setTooltip (modui::sourceTip (s) + " Drag onto a knob to modulate it, or click for a list of destinations.");
+        if (s == ModSource::None)
+        {
+            setTooltip ("Show every source's routes (Esc). Drag a source onto a knob (operators, filter, LFO rate, effects) to add a route; "
+                        "click a source to see and edit only its routes; right-click a knob to edit its routes.");
+            setMouseCursor (juce::MouseCursor::PointingHandCursor);
+            return;
+        }
+        setTooltip (modui::sourceTip (s) + " Click: show and edit only this source's routes. Drag onto a knob to modulate it. Right-click: a list of destinations.");
         setMouseCursor (juce::MouseCursor::DraggingHandCursor);
     }
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (1.5f, 3.0f);
+        if (source == ModSource::None)
+        {
+            // ALL: lit while no source is selected
+            const bool on = owner.selected == ModSource::None;
+            g.setColour (on ? col::accent.withAlpha (0.28f) : col::panel);
+            g.fillRoundedRectangle (r, 5.0f);
+            g.setColour (on ? col::accent : col::outline);
+            g.drawRoundedRectangle (r, 5.0f, on ? 1.4f : 1.0f);
+            g.setColour (on ? col::text : col::textDim);
+            g.setFont (font (11.5f, true));
+            g.drawText ("ALL", r, juce::Justification::centred, false);
+            return;
+        }
+        const bool isSelected = owner.selected == source;
         // the group's colour (Global: cyan, Voice: green, Macros: violet), also on the live bar
         const auto group = modui::sourceGroup (source);
         const juce::Colour tone = group == modui::SourceGroup::voice ? col::good : group == modui::SourceGroup::macro ? col::violet : col::accent;
-        g.setColour (used ? col::panelHi : col::panel);
+        g.setColour (isSelected ? tone.withAlpha (0.38f) : (used ? col::panelHi : col::panel));
         g.fillRoundedRectangle (r, 5.0f);
-        g.setColour (used ? tone : (group == modui::SourceGroup::voice ? col::good.withAlpha (0.45f) : col::outline));
-        g.drawRoundedRectangle (r, 5.0f, used ? 1.4f : 1.0f);
+        // the selected source: filled with its tone, a thick bright outline
+        g.setColour (isSelected ? col::text : (used ? tone : (group == modui::SourceGroup::voice ? col::good.withAlpha (0.45f) : col::outline)));
+        g.drawRoundedRectangle (isSelected ? r.reduced (0.5f) : r, 5.0f, isSelected ? 2.0f : (used ? 1.4f : 1.0f));
         // live value: a thin bar along the bottom
         auto bar = r.reduced (4.0f, 0.0f).removeFromBottom (3.0f).translated (0.0f, -2.0f);
         g.setColour (col::outline.withAlpha (0.6f));
@@ -314,24 +350,30 @@ struct ModSourceBar::Chip final : public juce::Component, public juce::SettableT
         g.setFont (font (11.5f, true));
         g.drawText (modui::shortSourceName (source), r.withTrimmedBottom (4.0f), juce::Justification::centred, false);
     }
+    void mouseDown (const juce::MouseEvent& e) override { menuClick = e.mods.isPopupMenu(); }
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (dragging || e.getDistanceFromDragStart() < 4) return;
+        if (source == ModSource::None || menuClick || dragging || e.getDistanceFromDragStart() < 4) return;
         if (auto* container = juce::DragAndDropContainer::findParentDragContainerFor (this))
         {
             dragging = true;
             container->startDragging (kit::modSourceDrag::description (modSourceDragPrefix, juce::String ((int) source)), this, juce::ScaledImage (createComponentSnapshot (getLocalBounds())));
         }
     }
-    void mouseUp (const juce::MouseEvent&) override
+    void mouseUp (const juce::MouseEvent& e) override
     {
-        if (! dragging && owner.onChipClicked) owner.onChipClicked (source, *this);
-        dragging = false;
+        if (! std::exchange (dragging, false) && e.mouseWasClicked()) clicked (menuClick);
+    }
+    void clicked (bool rightButton)
+    {
+        if (source == ModSource::None) { if (owner.onAllClicked) owner.onAllClicked(); }
+        else if (rightButton) { if (owner.onChipMenu) owner.onChipMenu (source, *this); }
+        else if (owner.onChipClicked) owner.onChipClicked (source, *this);
     }
     ModSourceBar& owner;
     ModSource source;
     float live = 0.0f;
-    bool used = false, dragging = false;
+    bool used = false, dragging = false, menuClick = false;
 };
 
 ModSourceBar::ModSourceBar (Ctx& c) : ctx (c)
@@ -354,11 +396,20 @@ ModSourceBar::ModSourceBar (Ctx& c) : ctx (c)
         groupLabel[g].setTooltip (tips[g]);
         addAndMakeVisible (groupLabel[g]);
     }
-    styleLabel (hint, 11.5f);
-    hint.setText ("MODULATE", juce::dontSendNotification);
-    hint.setTooltip ("Drag a source onto a knob with a ring-capable value (operators, filter, LFO rate, effects) to add a route. Right-click a knob to edit its routes.");
-    addAndMakeVisible (hint);
+    all = std::make_unique<Chip> (*this, ModSource::None);
+    addAndMakeVisible (*all);
 }
+
+juce::Component& ModSourceBar::allChip() { return *all; }
+
+void ModSourceBar::setFocus (ModSource s)
+{
+    if (s == selected) return;
+    selected = s;
+    repaint();
+}
+
+void ModSourceBar::clickChip (int i, bool rightButton) { chips[(size_t) i]->clicked (rightButton); }
 
 ModSourceBar::~ModSourceBar() = default;
 juce::Component& ModSourceBar::chip (int i) { return *chips[(size_t) i]; }
@@ -373,8 +424,11 @@ void ModSourceBar::paint (juce::Graphics& g)
 void ModSourceBar::resized()
 {
     auto r = getLocalBounds().reduced (8, 0);
-    hint.setBounds (r.removeFromLeft (70));
     const int n = (int) chips.size();
+    {
+        auto left = r.removeFromLeft (70);
+        all->setBounds (left.withTrimmedTop (9).withTrimmedRight (16)); // beside the chips, below the captions' line
+    }
     // groups: 8 global, 4 voice, 8 macros; a macro chip ("M1") is narrower; each group has a small caption
     const int gap = 10, caption = 9;
     float units = 0.0f;

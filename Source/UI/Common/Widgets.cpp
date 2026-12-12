@@ -61,7 +61,8 @@ ModelKnob::ModelKnob (Ctx& c, int paramCode, const juce::String& text) : Knob (t
     addChildComponent (handleLayer);
     handleLayer.callbacks.geometry = [this] { return ringGeometry(); };
     handleLayer.callbacks.storedProportion = [this] { return storedProportion(); };
-    handleLayer.callbacks.enabled = [this] { return shownRing.shown && isModDestination() && slider.isEnabled(); };
+    handleLayer.callbacks.enabled = [this] { return (shownRing.shown || shownRing.routeCount >= 2) && isModDestination() && slider.isEnabled(); };
+    handleLayer.callbacks.showRoutes = [this] { if (isModDestination()) host->showKnobRoutes (*this); };
     handleLayer.callbacks.setAmount = [this] (int route, float depth) { if (host != nullptr) host->dragRouteDepth (*this, route, depth, false); };
     handleLayer.callbacks.endDrag = [this] (int route, float depth) { if (host != nullptr) host->dragRouteDepth (*this, route, depth, true); };
     handleLayer.callbacks.describe = [this] (int route) { return host != nullptr ? host->routeHandleText (*this, route) : juce::String(); };
@@ -148,6 +149,7 @@ void ModelKnob::setRing (const Ring& r)
     if (isModDestination() && shownRing.shown)
         for (const auto& h : shownRing.handles) handles.push_back ({ h.route, h.depth });
     handleLayer.setHandles (std::move (handles));
+    handleLayer.setRouteCount (isModDestination() ? shownRing.routeCount : 0);
     repaint();
 }
 
@@ -171,17 +173,34 @@ float ModelKnob::storedProportion() const
 
 void ModelKnob::paintOverChildren (juce::Graphics& g)
 {
-    if (! shownRing.shown && ! dropHover) return;
+    if (! shownRing.shown && ! dropHover && ! handleLayer.badgeShown()) return;
     const auto geometry = ringGeometry();
     if (dropHover) kit::drawDropRing (g, geometry, col::accent.withAlpha (0.55f));
-    if (! shownRing.shown) return;
     const auto position = storedProportion();
-    kit::drawModRange (g, geometry, position + shownRing.low, position + shownRing.high, col::accent, 2.2f);
-    // each route's handle at the end of its amount: a ring that can be grabbed (filled while hovered or dragged)
+    if (shownRing.shown)
+    {
+        // while a source is selected (PS-002 R32): its routes' range thick, the rest dim
+        if (shownRing.focused)
+        {
+            kit::drawModRange (g, geometry, position + shownRing.low, position + shownRing.high, col::accent.withAlpha (kit::modRing::focusDimAlpha), 2.2f);
+            kit::drawModRange (g, geometry, position + shownRing.focusLow, position + shownRing.focusHigh, col::accent, 2.2f * kit::modRing::focusThickness);
+        }
+        else
+            kit::drawModRange (g, geometry, position + shownRing.low, position + shownRing.high,
+                               col::accent.withAlpha (shownRing.dimmed ? kit::modRing::focusDimAlpha : 1.0f), 2.2f);
+    }
+    // the handles (a route's amount: a ring that can be grabbed, filled while hovered or dragged) and, with two or
+    // more routes, the count badge
     handleLayer.paintHandles (g, col::accent, col::text, col::bg);
     // the value sounding now (stored value + macros + routes): a small filled dot with a rim of the background, not a
     // handle; only while the audio runs and something moves the value (PS-002 R20)
-    if (shownRing.liveShown) kit::drawLiveDot (g, geometry.pointAt (position + shownRing.live), col::text, col::bg);
+    if (shownRing.shown && shownRing.liveShown) kit::drawLiveDot (g, geometry.pointAt (position + shownRing.live), col::text, col::bg);
+    // the knob the selected source moves: a thin line over its caption
+    if (shownRing.focused)
+    {
+        g.setColour (col::accent);
+        g.fillRect (juce::Rectangle<float> ((float) getWidth() * 0.5f - 12.0f, 0.0f, 24.0f, 1.6f));
+    }
 }
 
 bool ModelKnob::isInterestedInDragSource (const SourceDetails& details)

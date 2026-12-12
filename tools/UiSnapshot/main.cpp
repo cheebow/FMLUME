@@ -325,6 +325,44 @@ struct SnapshotApp final : public juce::JUCEApplication
                 pump();
                 save (*ed, dir.getChildFile ("mod_performance" + suffix + ".png"));
             }
+            // The source focus, the routes of one knob and About (at the smallest and the default size)
+            processor->withModel ([] (PatchController& pc) {
+                return pc.edit ([] (Preset& p) {
+                    auto& m = p.data.sound.matrix;
+                    m[7] = ModSlot {}; m[7].source = ModSource::ModEnv; m[7].target = (int16_t) pc::filterCutoff; m[7].depth = 0.3f; m[7].enabled = true;
+                    m[15] = ModSlot {}; m[15].source = ModSource::Velocity; m[15].target = (int16_t) pc::filterCutoff; m[15].depth = -0.15f; m[15].enabled = false;
+                });
+            });
+            for (const int w : { 960, 1200 })
+            {
+                ed->setSize (w, w == 1200 ? 800 : 660);
+                const juce::String suffix = w == 1200 ? "" : "_min";
+                adv.tabs.setCurrentTabIndex (ui::AdvancedPage::filterModTab);
+                adv.modulationTab().showPage (ui::ModulationTab::sourcesPage);
+                pump(); adv.tickLive(); pump();
+                adv.selectSource (ModSource::LFO1);
+                pump(); adv.tickLive(); pump();
+                save (*ed, dir.getChildFile ("mod_focus" + suffix + ".png"));
+                adv.releaseFocus();
+                pump();
+                std::function<ui::ModelKnob* (juce::Component&)> find = [&find] (juce::Component& c) -> ui::ModelKnob* {
+                    if (auto* k = dynamic_cast<ui::ModelKnob*> (&c); k != nullptr && k->getCode() == pc::filterCutoff) return k;
+                    for (auto* child : c.getChildren())
+                        if (child->isVisible())
+                            if (auto* k = find (*child)) return k;
+                    return nullptr;
+                };
+                if (auto* cutoff = find (adv)) adv.showKnobRoutes (*cutoff);
+                pump();
+                save (*ed, dir.getChildFile ("mod_routes" + suffix + ".png"));
+                adv.routePopup().close();
+                // nothing is fetched: the check runs only when its button is pressed
+                editor->showAbout ([] (const juce::String&, int, int, ui::kit::FetchCancel&) { return ui::kit::FetchResponse {}; });
+                pump();
+                save (*ed, dir.getChildFile ("about" + suffix + ".png"));
+                editor->aboutLauncher().close();
+                pump();
+            }
             ed.reset();
             processor.reset();
             quit();
