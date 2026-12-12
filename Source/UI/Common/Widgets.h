@@ -97,10 +97,11 @@ public:
     {
         bool shown = false;
         float low = 0.0f, high = 0.0f, live = 0.0f;
+        bool liveShown = false; // the live dot: only while the audio runs and something moves the value (PS-002 R20)
         std::vector<Handle> handles;
         bool operator== (const Ring& o) const
         {
-            return shown == o.shown && low == o.low && high == o.high && live == o.live && handles == o.handles;
+            return shown == o.shown && low == o.low && high == o.high && live == o.live && liveShown == o.liveShown && handles == o.handles;
         }
     };
     void setRing (const Ring& r);

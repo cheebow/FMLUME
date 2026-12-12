@@ -80,17 +80,39 @@ void AdvancedPage::updateRings (const Preset& p)
     timerCallback();
 }
 
-void AdvancedPage::timerCallback()
+void AdvancedPage::updateLive (juce::uint32 nowMs)
 {
+    if (nowMs == 0) nowMs = 1; // (0 means "never" below)
+    const auto blocks = ctx.proc.getLiveBlocks();
+    if (! blocksSeen || blocks != seenBlocks)
+    {
+        if (blocksSeen) blocksChangedAt = nowMs;
+        blocksSeen = true;
+        seenBlocks = blocks;
+    }
+    const bool running = blocksChangedAt != 0 && nowMs - blocksChangedAt < 500;
+    const bool noteSounds = ctx.proc.getActiveVoiceCount() > 0;
+    if (movingAt.size() != (size_t) pc::total) movingAt.assign ((size_t) pc::total, 0);
     // the value sounding now: what the audio thread wrote at the end of its last block
     for (auto* k : modKnobs())
     {
         const int code = k->getCode();
         if (code < 0 || code >= pc::total || ! k->isModDestination()) { k->setRing ({}); continue; }
         auto r = ranges[(size_t) code];
-        if (r.shown) r.live = (float) juce::roundToInt (ctx.proc.getLiveDelta (code) * 500.0f) / 500.0f; // steady dot: 0.2 % steps
+        if (r.shown)
+        {
+            r.live = (float) juce::roundToInt (ctx.proc.getLiveDelta (code) * 500.0f) / 500.0f; // steady dot: 0.2 % steps
+            auto& moved = movingAt[(size_t) code];
+            if (running && (noteSounds || std::abs (r.live) >= 0.002f)) moved = nowMs;
+            r.liveShown = running && moved != 0 && nowMs - moved < 300;
+        }
         k->setRing (r);
     }
+}
+
+void AdvancedPage::timerCallback()
+{
+    updateLive (juce::Time::getMillisecondCounter());
     if (chips.isVisible()) chips.tickLive();
     if (tabs.getCurrentTabIndex() == filterModTab) modulation.tickLive();
     updateDragHints (isDragAndDropActive() ? modSourceFromDrag (getCurrentDragDescription()) : -1);

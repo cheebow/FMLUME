@@ -70,6 +70,8 @@ public:
     float getLiveSource (ModSource s) const { return (int) s > 0 && (int) s < (int) ModSource::Count ? liveSource[(int) s].load (std::memory_order_relaxed) : 0.0f; }
     // The note whose voice values are shown (the newest sounding note, PS-002 R6), -1 when none sounds (D-082).
     int getLiveVoiceNote() const { return liveVoiceNote.load (std::memory_order_relaxed); }
+    // Counts the processed blocks (display only: the screen shows the live dot only while the audio runs, PS-002 R20).
+    uint32_t getLiveBlocks() const { return liveBlocks.load (std::memory_order_relaxed); }
 
 private:
     struct Impl;
@@ -84,5 +86,6 @@ private:
     std::atomic<float> liveMacro[kNumMacros] {};
     std::atomic<float> liveSource[(int) ModSource::Count] {};
     std::atomic<int> liveVoiceNote { -1 };
+    std::atomic<uint32_t> liveBlocks { 0 };
 };
 } // namespace fmlume

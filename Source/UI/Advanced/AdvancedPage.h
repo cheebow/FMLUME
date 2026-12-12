@@ -27,6 +27,10 @@ public:
     void dropSource (int code, fmlume::ModSource source) override;
     void showKnobMenu (ModelKnob& knob) override;
     void dragRouteDepth (ModelKnob& knob, int route, float depth, bool finished) override;
+    // The rings' live values and whether their dots show (the timer calls it with the time now; tests pass a time).
+    // A dot shows while the audio runs (blocks processed in the last 0.5 s) and something moves the value (a note
+    // sounds, or the value is off the knob's), held 0.3 s so that it does not blink at a zero crossing (PS-002 R20).
+    void updateLive (juce::uint32 nowMs);
     juce::String routeHandleText (const ModelKnob& knob, int route) override;
 
     // The menus, separately from showing them (tests apply a result directly).
@@ -56,6 +60,9 @@ private:
     RhythmTab rhythm;
     PerformanceTab performance;
     ModSourceBar chips;
+    std::vector<juce::uint32> movingAt; // per parameter code: when its live value last moved (0: never)
+    juce::uint32 seenBlocks = 0, blocksChangedAt = 0;
+    bool blocksSeen = false;
     std::vector<ModelKnob::Ring> ranges; // per parameter code: the routes' range (live value filled by the timer)
     int seenTab = -1;
     struct Hint { juce::Component::SafePointer<kit::Knob> knob; bool valid; };

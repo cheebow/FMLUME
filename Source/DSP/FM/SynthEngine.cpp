@@ -1531,5 +1531,6 @@ void SynthEngine::process (float* left, float* right, int n, const MidiEvent* ev
     }
     for (int i = 0; i < kNumMacros; ++i) liveMacro[i].store (d.macroEff[i], std::memory_order_relaxed);
     for (int s = 1; s < (int) ModSource::Count; ++s) liveSource[s].store (d.sourceValue ((ModSource) s), std::memory_order_relaxed);
+    liveBlocks.fetch_add (1, std::memory_order_relaxed);
 }
 } // namespace fmlume

@@ -295,10 +295,16 @@ void ModelKnob::paintOverChildren (juce::Graphics& g)
             if (h.route == activeHandle()) g.fillEllipse (box.reduced (1.5f));
             g.drawEllipse (box, 1.6f);
         }
-    // the value sounding now (stored value + macros + routes): a small filled dot, not a handle
-    const auto dot = geometry.pointAt (position + shownRing.live);
-    g.setColour (col::text);
-    g.fillEllipse (juce::Rectangle<float> (4.4f, 4.4f).withCentre (dot));
+    // the value sounding now (stored value + macros + routes): a small filled dot with a rim of the background, not a
+    // handle; only while the audio runs and something moves the value (PS-002 R20)
+    if (shownRing.liveShown)
+    {
+        const auto dot = juce::Rectangle<float> (4.4f, 4.4f).withCentre (geometry.pointAt (position + shownRing.live));
+        g.setColour (col::bg);
+        g.fillEllipse (dot.expanded (1.0f));
+        g.setColour (col::text);
+        g.fillEllipse (dot);
+    }
 }
 
 bool ModelKnob::isInterestedInDragSource (const SourceDetails& details)

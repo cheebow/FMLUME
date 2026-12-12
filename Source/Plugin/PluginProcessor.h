@@ -122,6 +122,8 @@ public:
     float getLiveMacro (int macro) const { return engine.getLiveMacro (macro); }
     float getLiveSource (fmlume::ModSource s) const { return engine.getLiveSource (s); }
     int getLiveVoiceNote() const { return engine.getLiveVoiceNote(); } // the note voice values are shown for, -1 none (D-082)
+    int getActiveVoiceCount() const { return engine.getActiveVoiceCount(); }
+    uint32_t getLiveBlocks() const { return engine.getLiveBlocks(); } // processed blocks (display only)
 
 private:
     HostNotifier hostNotifier; // before every other member: created first, destroyed last

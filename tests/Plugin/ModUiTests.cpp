@@ -578,3 +578,64 @@ FM_TEST ("modui", "Ring handles: each route has a handle at the end of its amoun
     adv.refresh (e.preset());
     CHECK (knob->ring().handles.empty() && knob->handleAt (at) == -1);
 }
+
+FM_TEST ("modui", "The live dot: only while the audio runs and something moves the value (a note, or the value off the knob's); held 0.3 s; none when the audio stops")
+{
+    Editor e;
+    if (e.ed == nullptr) { CHECK (false); return; }
+    auto& adv = e.adv();
+    e.edit ([] (Preset& p) {
+        clearRoutes (p);
+        auto& m = p.data.sound.matrix[0];
+        m.source = ModSource::ModWheel; m.target = (int16_t) pc::filterCutoff; m.depth = 0.5f; m.enabled = true;
+    });
+    e.show (ui::AdvancedPage::filterModTab, ui::ModulationTab::sourcesPage);
+    auto* knob = findKnob (adv, pc::filterCutoff);
+    if (knob == nullptr) { CHECK (false); return; }
+    adv.refresh (e.preset());
+    const auto block = [&] (juce::MidiBuffer midi = {}) {
+        juce::AudioBuffer<float> buffer (2, 512);
+        buffer.clear();
+        e.processor.processBlock (buffer, midi);
+    };
+    juce::uint32 now = 1000;
+    adv.updateLive (now);
+    CHECK (knob->ring().shown && ! knob->ring().liveShown); // no audio: a ring, no dot
+    // the audio runs, no note, the wheel at 0: nothing moves the value
+    block(); now += 40; adv.updateLive (now);
+    CHECK (! knob->ring().liveShown);
+    // a note sounds: the dot
+    {
+        juce::MidiBuffer on;
+        on.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+        block (on);
+    }
+    now += 40; adv.updateLive (now);
+    CHECK (knob->ring().liveShown);
+    // the audio stops (no blocks for more than 0.5 s): no dot, though the note is held
+    now += 600; adv.updateLive (now);
+    CHECK (! knob->ring().liveShown);
+    // the audio again, no note but the wheel up: the value is off the knob's, so the dot shows
+    {
+        juce::MidiBuffer off;
+        off.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+        off.addEvent (juce::MidiMessage::allSoundOff (1), 1);
+        off.addEvent (juce::MidiMessage::controllerEvent (1, 1, 127), 2);
+        block (off);
+    }
+    for (int i = 0; i < 200 && e.processor.getActiveVoiceCount() > 0; ++i) block();
+    CHECK (e.processor.getActiveVoiceCount() == 0);
+    block(); now += 40; adv.updateLive (now);
+    CHECK (knob->ring().liveShown && knob->ring().live > 0.1f);
+    // the wheel back to 0: the dot stays 0.3 s, then goes
+    {
+        juce::MidiBuffer wheel;
+        wheel.addEvent (juce::MidiMessage::controllerEvent (1, 1, 0), 0);
+        block (wheel);
+    }
+    for (int i = 0; i < 40; ++i) block(); // (past any smoothing)
+    now += 40; adv.updateLive (now);
+    CHECK (knob->ring().liveShown);
+    block(); now += 400; adv.updateLive (now);
+    CHECK (! knob->ring().liveShown);
+}
