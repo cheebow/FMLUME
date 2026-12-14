@@ -590,15 +590,24 @@ std::vector<Preset> buildFactory()
     auto addArp2 = [&out] (B& b) { b.p.meta.createdAt = kAddedIn020; b.p.meta.category = C::Arp; out.push_back (b.p); };
 
     // ---- E-Piano
-    { B b (C::EPiano); b.name ("Touch Tines").tags ({ "Warm", "Retro", "Punchy" }).desc ("Stage piano in three touches: soft is a round body, medium adds the tine, and only hard hits ring the bell on top. Low notes growl, high notes stay clean.", "the whole sound is built on it; play the dynamics.");
-      b.ratio (1, 9.0f).edge (1, 2, 0.45f).edge (3, 4, 0.9f).fb (3, 0.2f).det (4, 5.0f).env (2, 0.002f, 1.8f, 0.0f, 0.35f)
-       .vel (2, 0.85f, 0.3f).vel (4, 0.85f, 0.3f).filter (FT::LP12, 4200.0f, 0.05f)
-       .op (5, 7.0f, 0.8f, 0.001f, 0.5f, 0.0f, 0.4f, 0.0f)                                 // the bell on top: a short chime, silent until it is hit hard
-       .mod (2, S::VoiceVelocity, O (5, kOpCarrierGain), 0.55f).curve (2, Curve::Exp)
-       .mod (3, S::VoiceVelocity, E (3, 4), 0.08f)                                        // bark
-       .mod (6, S::VoiceVelocity, E (1, 2), 0.05f)                                        // the tine opens with the touch
-       .mod (4, S::VoiceKeytrack, E (1, 2), -0.14f).mod (5, S::VoiceKeytrack, E (3, 4), -0.12f)   // register: cleaner towards the top
-       .chorus (0.22f).reverb (0.18f, 1.8f); add2 (b); }
+    // Crystal Cascade EP replaces Touch Tines (listening review of 0.2.0: "there seem to be similar sounds"; it sat too
+    // close to Classic Tines and Bright DX Keys). A soft chord piano whose hard notes call a glass halo that comes in
+    // after the note and moves while it rings: the halo is its own carrier with a slow attack, its FM amount rises and
+    // falls on the per-note envelope, and a per-note LFO drifts its tuning.
+    { B b (C::EPiano); b.name ("Crystal Cascade EP").tags ({ "Soft", "Bright", "Cinematic" }).desc ("A soft, clear FM piano for chords and intros. Play harder and a halo of glassy high partials blooms a moment after the note, spreads upward and shimmers away while the chord rings.", "soft to medium for the chords; hard notes call the crystal.");
+      b.ratio (1, 5.0f).edge (1, 2, 0.3f).env (1, 0.001f, 0.45f, 0.0f, 0.3f).vel (1, 0.5f, 0.35f)   // a soft, round tine
+       .edge (3, 4, 0.75f).vel (3, 0.5f, 0.35f).vel (2, 0.75f, 0.3f).vel (4, 0.75f, 0.3f).env (2, 0.004f, 2.8f, 0.0f, 0.55f).env (4, 0.004f, 3.4f, 0.0f, 0.65f)
+       .filter (FT::LP12, 6000.0f, 0.05f)
+       .op (5, 6.0f, 0.9f, 0.24f, 3.4f, 0.0f, 1.8f, 0.0f)                                  // the crystal: silent until it is hit hard, and late (slow attack)
+       .op (6, 13.0f, 0.7f, 0.5f, 2.6f, 0.15f, 1.8f).edge (6, 5, 0.25f)                     // its own modulator, later still: the halo spreads upward
+       .mod (2, S::VoiceVelocity, O (5, kOpCarrierGain), 0.58f).curve (2, Curve::Exp)
+       .voiceEnv (0.7f, 2.6f, 0.0f, 1.6f).mod (3, S::VoiceModEnv, E (6, 5), 0.07f)         // the cascade: the glass opens, then closes
+       .voiceLfo (0.33f, LfoShape::Sine, true).mod (4, S::VoiceLFO, O (5, kOpDetune), 0.03f)   // each note's halo drifts on its own
+       .mod (5, S::VoiceKeytrack, O (5, kOpCarrierGain), -0.08f)                           // gentler towards the top
+       .mod (6, S::VoiceVelocity, E (3, 4), 0.04f)
+       .m (7, {}).mu (7, { { O (5, kOpCarrierGain), 0.45f } }).mname (7, "Crystal")        // Crystal: the halo at every touch
+       .m (8, { { FX (F::Delay, 5), 0.3f }, { FX (F::Reverb, 4), 0.3f } }).mname (8, "Space")
+       .poly (8).chorus (0.16f, 0.35f, 0.4f).delaySync (0.1f, 10, 0.35f, 0.8f).reverb (0.26f, 2.8f, 0.7f); add2 (b); }
     { B b (C::EPiano); b.name ("Wheel Suitcase EP").tags ({ "Warm", "Soft", "Retro" }).desc ("Mellow suitcase piano, dry and still at rest. The mod wheel brings in the stereo tremolo, like turning up the vibrato knob on the amp.", "soft to medium; aftertouch adds bark.");
       b.edge (1, 2, 0.9f).edge (3, 4, 1.5f).env (2, 0.002f, 2.6f, 0.0f, 0.4f).env (4, 0.002f, 3.2f, 0.0f, 0.45f)
        .mod (0, S::LFO1, pc::pan, 0.0f).mod (1, S::LFO1, pc::level, 0.0f).lfo (1, 4.8f, LfoShape::Triangle)
@@ -675,17 +684,30 @@ std::vector<Preset> buildFactory()
        .voiceEnv (0.001f, 0.07f, 0.0f, 0.05f).mod (2, S::VoiceModEnv, E (1, 2), 0.08f)     // the finger on the string
        .mod (3, S::VoiceVelocity, E (2, 3), 0.13f).curve (3, Curve::Exp)
        .mod (4, S::VoiceKeytrack, E (2, 3), -0.3f).mod (5, S::VoiceKeytrack, O (4, kOpCarrierGain), -0.5f); add2 (b); }
-    { B b (C::Bass); b.name ("Wheel Growl Bass").tags ({ "Modern", "Punchy" }).desc ("Round and clean at rest; the mod wheel turns it into a snarling, driven growl. Ride the wheel through a bar for the movement.", "even; the wheel is the expression (aftertouch adds bite).");
-      b.edge (1, 2, 0.5f).edge (2, 3, 1.1f).fb (1, 0.15f).env (3, 0.001f, 0.7f, 0.8f, 0.12f).out (4, 0.3f)
+    // Listening review of 0.2.0: "sounds like the one before" (Dynamic Finger Bass). At rest it is now a hollow synth
+    // bass (a modulator an octave up gives the odd partials of a square) with a nasal partial in the middle, held like
+    // a synth and not plucked like a string. The wheel still turns it into the growl.
+    { B b (C::Bass); b.name ("Wheel Growl Bass").tags ({ "Modern", "Punchy" }).desc ("A hollow, electronic FM bass with a nasal edge in the middle, steady and synthetic at rest. The mod wheel turns it into a snarling, driven growl; ride it through a bar for the movement.", "even; the wheel is the expression (aftertouch adds bite).");
+      b.ratio (2, 2.0f).edge (1, 2, 0.5f).edge (2, 3, 1.1f).fb (1, 0.1f).env (2, 0.001f, 0.5f, 0.8f, 0.12f).env (3, 0.001f, 0.6f, 0.9f, 0.1f).out (4, 0.3f)
+       .vel (2, 0.3f, 0.1f).vel (3, 0.3f, 0.1f)                                           // even: the wheel is the expression, not the touch
+       .op (5, 4.0f, 0.9f, 0.001f, 0.5f, 0.75f, 0.1f, 0.52f)                               // the formant: a held band of partials two octaves up, like a resonant synth bass
+       .op (6, 1.0f, 0.9f, 0.001f, 0.4f, 0.7f, 0.1f).fb (6, 0.5f).edge (6, 5, 3.4f)
        .mod (2, S::ModWheel, E (1, 2), 0.2f).mod (3, S::ModWheel, O (1, kOpFeedback), 0.4f).mod (4, S::ModWheel, FX (F::Drive, 0), 0.3f)
        .mod (5, S::Aftertouch, E (2, 3), 0.1f)
-       .mod (6, S::VoiceKeytrack, E (2, 3), -0.25f)                                        // the growl stays even up the neck
-       .drive (0.08f, 0.55f); add2 (b); }
-    { B b (C::Bass); b.name ("Sixteenth Pulse Bass").tags ({ "Modern", "Punchy", "Retro" }).desc ("Hold one note and it pulses in sixteenths with the song: the tone snaps on every step while the filter moves over the bar. A sequenced bass line from long notes.", "play long notes on the chord roots.");
-      b.edge (1, 2, 1.2f).edge (2, 3, 0.8f).env (3, 0.001f, 0.6f, 0.9f, 0.1f).out (4, 0.25f).filter (FT::LP24, 1100.0f, 0.3f)
-       .mod (2, S::LFO1, E (2, 3), 0.17f).pol (2, RP::Unipolar).lfoSync (1, 12, LfoShape::Saw)
-       .mod (3, S::LFO1, pc::level, 0.12f).pol (3, RP::Unipolar)
-       .mod (4, S::LFO2, pc::filterCutoff, 0.14f).lfoSync (2, 0, LfoShape::Triangle)
+       .mod (6, S::VoiceKeytrack, E (2, 3), -0.2f)                                         // the tone stays even up the neck
+       .mod (7, S::ModWheel, E (6, 5), 0.12f)                                              // the middle snarls with the wheel too
+       .drive (0.1f, 0.55f); add2 (b); }
+    // Listening review of 0.2.0: "the low end wobbles". The pulse used to move the FM amount of the low carrier and the
+    // level of the whole sound, so the fundamental itself rose and fell on every step, and a sub an octave down sat
+    // under the low notes. Now the low carrier is steady (no route into it, the sub at the pitch of the note) and the
+    // sixteenths are a layer of its own an octave up, whose level and FM amount snap on every step.
+    { B b (C::Bass); b.name ("Sixteenth Pulse Bass").tags ({ "Modern", "Punchy", "Retro" }).desc ("Hold one note and it pulses in sixteenths with the song: a bright layer snaps on every step over a steady low end, while the filter moves over the bar. A sequenced bass line from long notes.", "play long notes on the chord roots.");
+      b.edge (1, 2, 0.8f).edge (2, 3, 0.9f).fb (1, 0.1f).env (3, 0.001f, 0.6f, 0.9f, 0.1f).ratio (4, 1.0f).out (4, 0.2f).filter (FT::LP24, 1500.0f, 0.2f)
+       .op (5, 2.0f, 0.9f, 0.001f, 0.6f, 0.9f, 0.08f, 0.0f)                                // the pulse layer: an octave up, silent between the steps
+       .op (6, 2.0f, 0.8f, 0.001f, 0.6f, 0.9f, 0.08f).edge (6, 5, 1.0f)
+       .mod (2, S::LFO1, O (5, kOpCarrierGain), 0.8f).pol (2, RP::Unipolar).lfoSync (1, 12, LfoShape::Saw)
+       .mod (3, S::LFO1, E (6, 5), 0.18f).pol (3, RP::Unipolar)
+       .mod (4, S::LFO2, pc::filterCutoff, 0.12f).lfoSync (2, 0, LfoShape::Triangle)
        .mod (5, S::ModWheel, pc::filterRes, 0.4f);
       b.e().lfo[1].retrig = false;                                                         // the bar-long sweep follows the song, the pulse starts with the note
       add2 (b); }

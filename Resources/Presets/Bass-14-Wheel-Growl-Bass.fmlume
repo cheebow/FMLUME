@@ -6,7 +6,7 @@
   "author": "FMLUME Factory",
   "category": "Bass",
   "tags": ["Modern", "Punchy"],
-  "description": "Round and clean at rest; the mod wheel turns it into a snarling, driven growl. Ride the wheel through a bar for the movement. Velocity: even; the wheel is the expression (aftertouch adds bite).",
+  "description": "A hollow, electronic FM bass with a nasal edge in the middle, steady and synthetic at rest. The mod wheel turns it into a snarling, driven growl; ride it through a bar for the movement. Velocity: even; the wheel is the expression (aftertouch adds bite).",
   "createdAt": "2026-12-12T00:00:00Z",
   "modifiedAt": "2026-12-12T00:00:00Z",
   "favorite": false,
@@ -31,24 +31,24 @@
         },
         "phaseOffset": 0,
         "keySync": true,
-        "feedback": 0.150000006,
+        "feedback": 0.100000001,
         "carrierGain": 0
       },
       {
         "enabled": true,
         "waveform": "sine",
         "pitchMode": "ratio",
-        "ratio": 1,
+        "ratio": 2,
         "fixedHz": 440,
         "detuneCents": 0,
         "level": 0.899999976,
-        "velocityToLevel": 0.5,
-        "velocityToIndex": 0.300000012,
+        "velocityToLevel": 0.300000012,
+        "velocityToIndex": 0.100000001,
         "keyTracking": 1,
         "env": {
           "a": 0.00100000005,
-          "d": 0.349999994,
-          "s": 0.300000012,
+          "d": 0.5,
+          "s": 0.800000012,
           "r": 0.119999997
         },
         "phaseOffset": 0,
@@ -64,14 +64,14 @@
         "fixedHz": 440,
         "detuneCents": 0,
         "level": 1,
-        "velocityToLevel": 0.5,
-        "velocityToIndex": 0.300000012,
+        "velocityToLevel": 0.300000012,
+        "velocityToIndex": 0.100000001,
         "keyTracking": 1,
         "env": {
           "a": 0.00100000005,
-          "d": 0.699999988,
-          "s": 0.800000012,
-          "r": 0.119999997
+          "d": 0.600000024,
+          "s": 0.899999976,
+          "r": 0.100000001
         },
         "phaseOffset": 0,
         "keySync": true,
@@ -101,47 +101,47 @@
         "carrierGain": 0.300000012
       },
       {
-        "enabled": false,
+        "enabled": true,
         "waveform": "sine",
         "pitchMode": "ratio",
-        "ratio": 1,
+        "ratio": 4,
         "fixedHz": 440,
         "detuneCents": 0,
-        "level": 1,
+        "level": 0.899999976,
         "velocityToLevel": 0.5,
         "velocityToIndex": 0.300000012,
         "keyTracking": 1,
         "env": {
-          "a": 0.00999999978,
+          "a": 0.00100000005,
           "d": 0.5,
-          "s": 0.600000024,
-          "r": 0.300000012
+          "s": 0.75,
+          "r": 0.100000001
         },
         "phaseOffset": 0,
         "keySync": true,
         "feedback": 0,
-        "carrierGain": 0
+        "carrierGain": 0.519999981
       },
       {
-        "enabled": false,
+        "enabled": true,
         "waveform": "sine",
         "pitchMode": "ratio",
         "ratio": 1,
         "fixedHz": 440,
         "detuneCents": 0,
-        "level": 1,
+        "level": 0.899999976,
         "velocityToLevel": 0.5,
         "velocityToIndex": 0.300000012,
         "keyTracking": 1,
         "env": {
-          "a": 0.00999999978,
-          "d": 0.5,
-          "s": 0.600000024,
-          "r": 0.300000012
+          "a": 0.00100000005,
+          "d": 0.400000006,
+          "s": 0.699999988,
+          "r": 0.100000001
         },
         "phaseOffset": 0,
         "keySync": true,
-        "feedback": 0,
+        "feedback": 0.5,
         "carrierGain": 0
       }
     ],
@@ -155,6 +155,11 @@
         "from": 1,
         "to": 2,
         "index": 1.10000002
+      },
+      {
+        "from": 5,
+        "to": 4,
+        "index": 3.4000001
       }
     ],
     "filter": {
@@ -212,6 +217,14 @@
           "max": 1
         },
         {
+          "targetParamId": "edge.6.5.index",
+          "amount": 0.219999999,
+          "curve": "linear",
+          "polarity": "bipolar",
+          "min": 0,
+          "max": 1
+        },
+        {
           "targetParamId": "master.level",
           "amount": -0.0500000007,
           "curve": "linear",
@@ -243,6 +256,14 @@
           "max": 1
         },
         {
+          "targetParamId": "op5.attack",
+          "amount": 0.349999994,
+          "curve": "linear",
+          "polarity": "bipolar",
+          "min": 0,
+          "max": 1
+        },
+        {
           "targetParamId": "op1.attack",
           "amount": 0.200000003,
           "curve": "linear",
@@ -252,6 +273,14 @@
         },
         {
           "targetParamId": "op2.attack",
+          "amount": 0.200000003,
+          "curve": "linear",
+          "polarity": "bipolar",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "targetParamId": "op6.attack",
           "amount": 0.200000003,
           "curve": "linear",
           "polarity": "bipolar",
@@ -282,6 +311,14 @@
           "max": 1
         },
         {
+          "targetParamId": "op5.release",
+          "amount": 0.300000012,
+          "curve": "linear",
+          "polarity": "bipolar",
+          "min": 0,
+          "max": 1
+        },
+        {
           "targetParamId": "op1.release",
           "amount": 0.300000012,
           "curve": "linear",
@@ -291,6 +328,14 @@
         },
         {
           "targetParamId": "op2.release",
+          "amount": 0.300000012,
+          "curve": "linear",
+          "polarity": "bipolar",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "targetParamId": "op6.release",
           "amount": 0.300000012,
           "curve": "linear",
           "polarity": "bipolar",
@@ -315,6 +360,14 @@
         {
           "targetParamId": "op4.detune",
           "amount": 0.0599999987,
+          "curve": "linear",
+          "polarity": "bipolar",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "targetParamId": "op5.detune",
+          "amount": -0.0599999987,
           "curve": "linear",
           "polarity": "bipolar",
           "min": 0,
@@ -461,16 +514,16 @@
     {
       "source": "voiceKeytrack",
       "target": "edge.2.3.index",
-      "depth": -0.25,
+      "depth": -0.200000003,
       "curve": "linear",
       "enabled": true
     },
     {
-      "source": "none",
-      "target": "",
-      "depth": 0,
+      "source": "modWheel",
+      "target": "edge.6.5.index",
+      "depth": 0.119999997,
       "curve": "linear",
-      "enabled": false
+      "enabled": true
     }
   ],
   "performance": {
@@ -529,7 +582,7 @@
         "type": "drive",
         "enabled": true,
         "params": {
-          "gain": 0.0799999982,
+          "gain": 0.100000001,
           "tone": 0.550000012,
           "wet": 1,
           "trim": 0
@@ -711,7 +764,7 @@
     ]
   },
   "output": {
-    "levelDb": 0.400000006
+    "levelDb": -1.79999995
   },
   "metadata": {}
 }

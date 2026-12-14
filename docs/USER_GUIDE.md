@@ -362,7 +362,7 @@ Master、Pan、Quality はプロジェクトの設定で、プリセットを切
 
 | カテゴリ | 音色 | 表情の付け方 |
 |---|---|---|
-| E.Piano | Touch Tines / Wheel Suitcase EP / Living Tines | 強く弾いたときだけ上にベルが鳴る / ホイールでトレモロが掛かる / 音ごとに tine の響きが消えていく |
+| E.Piano | Crystal Cascade EP / Wheel Suitcase EP / Living Tines | 強く弾くと、ガラスのような高い倍音が少し遅れて広がる / ホイールでトレモロが掛かる / 音ごとに tine の響きが消えていく |
 | Bell | Touch Carillon / Beating Glass Bells / Rosewood Marimba | 弱いと丸く、強いと金属的に / 音ごとにうなりが動く（ホイールで広いホール）/ 低い音は木の響き、高い音は澄む |
 | Pluck | Steel Pick Pluck / Ping Pong Pulse Pluck / Tremolo Mandolin | 強いピックで倍音が鳴る / 8 分で左右に跳ねる（ホイールでエコー）/ 押さえている間、トレモロで弾き続ける |
 | Bass | Dynamic Finger Bass / Wheel Growl Bass / Sixteenth Pulse Bass | 強く弾くとうなる、低い音ほど太い / ホイールで歪んだうなりに / 長い音が 16 分で刻まれる |
