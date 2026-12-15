@@ -2,7 +2,9 @@
 
 **The Power of FM. Without the Complexity.**
 
-macOS 用 AU（AUv2）/ VST3 / Standalone の6オペレーター FM/PM シンセサイザー。Simple モードの8マクロと Sound Explorer で、オペレーターやアルゴリズムを知らなくても音作りができ、Advanced モードでは自由接続FM・Mod Matrix・9種のFXを直接編集できます。
+macOS 用 AU（AUv2）/ VST3 / Standalone の6オペレーター FM/PM シンセサイザー。Simple モードの8マクロと Sound Explorer で、オペレーターやアルゴリズムを知らなくても音作りができ、Advanced モードでは自由接続FM・Mod Matrix・9種のFXを直接編集できます。Factory 音色は 176 です。
+
+0.2.0 で、Mod Matrix が 16 ルートになり、和音の 1 音ずつに別の動きを付けられる Voice のソース、ソースをノブへドラッグ & ドロップする割り当て、ノブの上で動きの幅が見えるリングが加わりました。上部のバーのロゴか製品名をクリックすると、About の画面が開きます。版、動作中の形式（VST3 / AU / Standalone）、ライセンスを確かめられ、**Check for Updates** で新しい版があるかを確かめられます。FMLUME がインターネットに接続するのは、このボタンを押したときだけです（自動でダウンロードやインストールはしません）。
 
 - 使い方: [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)（Web 版は https://cheebow.info/AudioPlugins/fmlume/guide.html）
 - 互換性の方針: [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)
@@ -15,11 +17,28 @@ macOS 用 AU（AUv2）/ VST3 / Standalone の6オペレーター FM/PM シンセ
 
 [最新のリリース](https://github.com/cheebow/FMLUME/releases/latest) からインストーラー（`.pkg`）をダウンロードして開き、画面の案内に沿って進めてください。VST3、Audio Unit、スタンドアロンアプリの中から、入れたいものを選べます。
 
-最新版は **0.1.2**（2026-12-08。不具合を直したメンテナンスアップデート。変更点は [リリースノート](https://github.com/cheebow/FMLUME/releases/tag/v0.1.2)）。0.1.0・0.1.1 の上からそのままインストールできます。ダウンロードしたファイルは、リリースページの SHA-256 と照らし合わせられます。
+最新版は **0.2.0**（2026-12-15。モジュレーションを大きく広げたアップデート。変更点は [リリースノート](https://github.com/cheebow/FMLUME/releases/tag/v0.2.0)）。前の版の上からそのままインストールできます。0.1.x で保存したプロジェクトとプリセットは、そのまま同じ音で開けます。
 
 - macOS 12 以降
-- Apple Silicon。Intel Mac でも動くように作っていますが、実機ではまだ試せていません
+- Apple Silicon と Intel の両方のコードを含みます（Universal）。Intel 向けのコードは Apple Silicon の Mac の Rosetta 2 でテストしましたが、Intel Mac の実機ではまだ試せていません
 - Apple の公証済みです
+
+リリースページには、次のファイルがあります。
+
+| ファイル | 内容 |
+|---|---|
+| `FMLUME-0.2.0-macOS.pkg` | インストーラー（Developer ID で署名し、Apple の公証を受けています） |
+| `FMLUME-0.2.0-source-with-dependencies.tar.gz` | 依存するソフトウェアを含むソース一式 |
+| `FMLUME-0.2.0-LICENSES.txt` | ライセンスと、第三者のソフトウェアの表記とライセンスの全文（インストーラーに表示されるものと同じ） |
+| `FMLUME-0.2.0-SHA256SUMS.txt` | 上の 3 つのファイルの SHA-256 |
+
+ダウンロードしたファイルが元のままであることは、`FMLUME-0.2.0-SHA256SUMS.txt` を同じフォルダーに置いて、ターミナルで確かめられます（ダウンロードしていないファイルは飛ばします）。
+
+```sh
+shasum -a 256 --ignore-missing -c FMLUME-0.2.0-SHA256SUMS.txt
+```
+
+**確認した範囲**: 0.2.0 は、自動検証（製品のテスト、pluginval の strictness 10、PluginLab、auval。製品のテストと pluginval は、Apple Silicon と、Rosetta 2 で動かした Intel 向けのコードの両方）と、署名・公証したインストーラーをインストールした後の確認（インストールされたファイルの照合、Audio Unit の auval と pluginval の strictness 10）で確かめました。DAW では、Cubase で動作を確認しました。Logic Pro と Intel Mac の実機では、まだ試せていません。
 
 音と画面は [紹介ページ](https://cheebow.info/AudioPlugins/fmlume/)、使い方とアンインストールの手順は [ユーザーガイド](docs/USER_GUIDE.md) にあります。
 
@@ -79,7 +98,7 @@ cmake -S . -B build-release -G Xcode -DFMLUME_DEV_BUILD=OFF -DFMLUME_COPY_PLUGIN
 cmake --build build-release --config Release --parallel
 ```
 
-製品版の識別子では、ビルド後の自動コピーはできません（`-DFMLUME_COPY_PLUGIN=ON` との組み合わせは、構成が止まります）。製品版を入れるのはインストーラーだけで、手元のビルドが `~/Library/Audio/Plug-Ins` に同じ名前・同じ識別子で並ばないようにするためです。オプションは 1 つずつ別の引数として渡してください（1 つの文字列にまとめると、構成が止まります）。検証用のビルドの手順は `CLAUDE.md` の「ビルドと検証」にあります。
+製品版の識別子では、ビルド後の自動コピーはできません（`-DFMLUME_COPY_PLUGIN=ON` との組み合わせは、構成が止まります）。製品版を入れるのはインストーラーだけで、手元のビルドが `~/Library/Audio/Plug-Ins` に同じ名前・同じ識別子で並ばないようにするためです。オプションは 1 つずつ別の引数として渡してください（1 つの文字列にまとめると、構成が止まります）。検証用のビルドの手順は `AGENTS.md`（`CLAUDE.md` はこれを読み込みます）の「ビルドと検証」にあります。
 
 | | 開発用（既定） | 製品版（`-DFMLUME_DEV_BUILD=OFF`） |
 |---|---|---|
@@ -116,7 +135,7 @@ auval -v aumu Fmld Chbw   # 開発用。製品版は Fmlu
 | コマンド | 用途 |
 |---|---|
 | `fmlume-render` | オフライン MIDI→WAV レンダラー。`--preset file.fmlume --midi song.mid --out out.wav`、`--template Bell --note 60 --note 67 --macro 1=0.9`、`--validate file.fmlume` など（引数なしでヘルプ） |
-| `fmlume-presetgen Resources/Presets` | ファクトリープリセット152音色の再生成と検証（全マクロの可聴性・ラウドネス調整） |
+| `fmlume-presetgen Resources/Presets` | ファクトリープリセット176音色の生成と検証（全マクロの可聴性・ラウドネス調整）。`--check` を付けると書き出さずに検証だけ、`--added` を付けると 0.2.0 で足した 24 音色だけを書き出す。何も付けないと全音色を書き直す。0.1.x の 152 音色のファイルは公開した音なので、書き直さずに `--added` を使う（`docs/DECISIONS.md` D-087） |
 | `fmlume-bench` | エンジンのCPU負荷計測（SPEC §17.3 の基準ケースを含む） |
 | `python3 scripts/audition.py` | ファクトリー音色のスクリーニング（音量・音色・DC・マクロの効き・重複）と、1音色ずつ再生して評価を付けられる試聴ページ（`build/audition/index.html`）を作る（numpy / scipy が必要） |
 | `fmlume-uisnap <dir>` | エディタ画面をPNGに書き出す開発用ツール（`-DFMLUME_BUILD_UI_SNAPSHOT=ON`）。`--icon in.svg out.png [size] [canvas]` でブランディングSVGをPNG化。`--check-edited <dir>` でプリセット名の `*`（編集済み表示）を実プロセッサー＋エディタで検査 |
@@ -129,7 +148,7 @@ auval -v aumu Fmld Chbw   # 開発用。製品版は Fmlu
 2. **MACROS / CHARACTER** — `Brightness / Attack / Release / Character` とカテゴリ別の4マクロ。50%が元の音。
 3. **FX / TRANCE GATE / ARPEGGIATOR** — `Warmth / Width / Space / Echo`、ゲートのパターン（POLYBRISK と同じパターン集）、アルペジオのモードとレート。
 4. **VARIATIONS** — `Generate` で8つのバリエーションを作り、タイル（A〜H）をクリックして試聴、気に入ったら `Keep this sound`（元の音と置き換わります）。`More like this` でさらに派生、`Original` で元の音に戻ります。
-5. **ADVANCED** — Operators（上段が結線図。ドラッグで接続、箱をクリックしてオペレーターを選び、下段で波形・エンベロープ・レベルを編集。`Expand` で結線図を全面に広げ、18 種のテンプレートを並べる）/ Filter & Mod（Mod Envelope もグラフをドラッグして編集）/ FX / Rhythm / Performance。
+5. **ADVANCED** — Operators（上段が結線図。ドラッグで接続、箱をクリックしてオペレーターを選び、下段で波形・エンベロープ・レベルを編集。`Expand` で結線図を全面に広げ、18 種のテンプレートを並べる）/ Filter & Mod（Global Sources / Voice Sources / Matrix / Macros の 4 ページ。Mod Matrix は 16 ルートで、下に並ぶソースのチップをノブへドラッグしても割り当てられる。Mod Envelope もグラフをドラッグして編集）/ FX / Rhythm / Performance。
 
 ロゴとアイコンは `assets/branding/`（`python3 tools/branding/make_assets.py` で SVG を再生成、`fmlume-uisnap --icon` で PNG 化）。
 
@@ -149,5 +168,7 @@ scripts/validate.sh         # auval と pluginval（直前にビルドしたプ�
 ## ライセンス
 
 FMLUME は [GNU Affero General Public License v3.0](LICENSE) で公開しています。使っているソフトウェアは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめてあります。
+
+0.2.0 のインストーラーに対応するソースコードは、このリポジトリーのタグ `v0.2.0` のコミットです。0.2.0 のリリースのページには、依存するソフトウェアを含むソース一式（`FMLUME-0.2.0-source-with-dependencies.tar.gz`）と、ライセンスと第三者のソフトウェアの表記・ライセンスの全文（`FMLUME-0.2.0-LICENSES.txt`。インストーラーに表示されるものと同じ）も置いています。JUCE に含まれる第三者のソフトウェアの一覧は [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)、そのライセンスの全文は [`licenses/ADDITIONAL_THIRD_PARTY_NOTICES.txt`](licenses/ADDITIONAL_THIRD_PARTY_NOTICES.txt) にあります。
 
 JUCE 9 は AGPLv3 と商用ライセンスのデュアルライセンスです（`external/JUCE/LICENSE.md`）。FMLUME は AGPLv3 の条件で JUCE を使っており、その条件（対応するソースコードの提供）はこのリポジトリの公開で満たします。ソースを公開せずに配布・販売する場合は、JUCE の商用ライセンスが必要になり得ます（https://juce.com/legal/juce-9-licence/）。

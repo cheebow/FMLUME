@@ -1,7 +1,7 @@
 # FMLUME ユーザーガイド
 
-FMLUME（エフエムリューム）は、FM 音源の音を、オペレーターやアルゴリズムを知らなくても作れるようにした macOS 用のシンセサイザーです。6 オペレーターの FM 音源に、マクロ、Variations（音色の候補づくり）、エフェクト、トランスゲート、アルペジエーターを備えています。
-このガイドは v0.1.2 に対応しています。
+FMLUME（エフエムリューム）は、FM 音源の音を、オペレーターやアルゴリズムを知らなくても作れるようにした macOS 用のシンセサイザーです。6 オペレーターの FM 音源に、マクロ、Variations（音色の候補づくり）、モジュレーション（16 ルートの Mod Matrix）、エフェクト、トランスゲート、アルペジエーターを備えています。
+このガイドは v0.2.0 に対応しています。0.2.0 で広がったモジュレーションの使い方は 16 章にまとめています。
 
 ## 1. 動作環境
 
@@ -12,7 +12,7 @@ FMLUME（エフエムリューム）は、FM 音源の音を、オペレータ�
 | 形式 | Audio Unit（Logic Pro など）、VST3（Cubase など）、Standalone アプリ |
 | 入出力 | MIDI 入力、ステレオ出力（音声入力なし） |
 | サンプルレート | 44.1〜192 kHz（自動テストで確認） |
-| 動作を確認した DAW | Cubase（VST3）。Logic Pro（Audio Unit）は開発中の版で確認。そのほかの DAW は未確認 |
+| 動作を確認した DAW | Cubase（VST3）。Logic Pro（Audio Unit）は、0.2.0 ではまだ確認できていません（以前の開発中の版で確認）。そのほかの DAW は未確認 |
 
 Cubase は Audio Unit に対応していないため、Cubase では VST3 を使います。
 ライセンスは GNU AGPL v3.0 です。
@@ -104,6 +104,10 @@ OUT スライダーだけは、ダブルクリックで 0 dB に戻ります（�
 - 新しい版を自動でダウンロードしたり、インストールしたりはしません。
 - インターネットにつながっていなくても、演奏・編集・保存にはまったく影響しません。
 
+![About の画面。版、動作中の形式と Mac の種類、ライセンス、リンク、Check for Updates と Copy Version Info](../site/assets/guide/about.jpg)
+
+確認の結果は、ボタンの下に 1 行で出ます（最新なら `You have the latest version (0.2.0).`、新しい版があれば `Version … is available. You have 0.2.0.`、つながらないときは `Could not check for updates. …`）。押すまでは `Updates are checked only when you press the button.` と出ています。
+
 ## 5. Simple 表示
 
 普段はここだけで足ります。
@@ -180,12 +184,10 @@ FM の音は、6 つのオペレーター（OP 1〜6）のつなぎ方で決ま�
 
 **Templates... / Expand**
 
-- **Templates...**: 18 種類の結線のテンプレートから選びます。変わるのは、つなぎ方、使うオペレーター（使わないものは OFF）、どれがキャリアか、フィードバックの有無です。各オペレーターの比率やエンベロープなどはそのまま残り、すでにあった接続の深さも引き継がれます。マクロ 1〜4 も自動で割り当て直されます。
-
-![Templates... の一覧。いまの結線に当たるテンプレートが枠で示される](../site/assets/guide/templates.jpg)
+- **Templates...**: 18 種類の結線のテンプレートから選びます（一覧では、いまの結線に当たるテンプレートが枠で示されます）。変わるのは、つなぎ方、使うオペレーター（使わないものは OFF）、どれがキャリアか、フィードバックの有無です。各オペレーターの比率やエンベロープなどはそのまま残り、すでにあった接続の深さも引き継がれます。マクロ 1〜4 も自動で割り当て直されます。
 - **Expand**: 結線図をタブ全体に広げます。テンプレートが上に一列で並び、右側に選んだオペレーターの Ratio / Level / Output / Feedback が出ます。**Collapse** で元に戻ります。
 
-![Expand で結線図を広げたところ](../site/assets/guide/operators_expanded.jpg)
+![Expand で結線図を広げたところ。上の列が 18 種類のテンプレート](../site/assets/guide/operators_expanded.jpg)
 
 **下段（OP n）**
 
@@ -307,10 +309,23 @@ Delay と Reverb の余韻は、音を離したあとも、Trance Gate が閉じ
 **Output**
 
 - **Master**: 上部の OUT と同じ設定です。**Pan**: 全体の左右の位置。
-- **Preset Level**: その音色の音量の補正（−24〜+12 dB）。プリセットに保存されます。自分で作った音色がほかより大きい / 小さいときは、OUT ではなくこちらで合わせます。0.2 から DAW のオートメーションの対象です（名前は「Preset Level」）。プリセットを読み込むと、そのプリセットの値に変わります（OUT は変わりません）。ダブルクリックで 0 dB。
+- **Preset Level**: その音色の音量の補正（−24〜+12 dB）。プリセットに保存されます。自分で作った音色がほかより大きい / 小さいときは、OUT ではなくこちらで合わせます。0.2.0 から DAW のオートメーションの対象です（名前は「Preset Level」）。プリセットを読み込むと、そのプリセットの値に変わります（OUT は変わりません）。ダブルクリックで 0 dB。
 - **Quality**: FM 音源の内部処理の細かさ。Eco (1x) / Standard (2x) / High (4x)。上げると、高い音域で起きやすい濁り（折り返しノイズ）が減り、CPU の負荷と遅れ（数サンプル。DAW に報告されます）が増えます。切り替えるとき、鳴っている音は短くフェードします。
 
 Master、Pan、Quality はプロジェクトの設定で、プリセットを切り替えても変わりません。
+
+**Preset Level と OUT の違い**
+
+| | Preset Level | OUT（Master） |
+|---|---|---|
+| 役目 | 音色ごとの音量をそろえる | 曲の中での FMLUME 全体の音量を決める |
+| 範囲 | −24〜+12 dB | −60〜+12 dB |
+| 保存される場所 | プリセット（音色）と、DAW のプロジェクト | DAW のプロジェクトだけ |
+| プリセットを切り替えると | そのプリセットの値に変わる | 変わらない |
+| DAW のパラメーター名 | Preset Level（0.2.0 で追加） | Master Gain |
+| モジュレーションの行き先 | ならない | ならない |
+
+2 つは別々に効き、両方を通った音が出ます。音色を作るときは Preset Level でほかの音色と大きさをそろえ、ミックスでは OUT（または DAW のフェーダー）で調整する、と使い分けます。Factory 音色には、音色ごとの Preset Level の値が入っています。
 
 ## 7. プリセット
 
@@ -378,10 +393,10 @@ DAW のプロジェクトには、プリセット名だけでなく**すべて�
 | MIDI | 働き |
 |---|---|
 | ノート | Polyphony の数まで（最大 32）。足りなくなると、離したあと余韻が残っている音、次に最も古い音から止めます |
-| ベロシティ | 各オペレーターの Vel > Level / Vel > Tone の量だけ、音量と音色が変わる。Mod Matrix のソース Velocity にもなる |
+| ベロシティ | 各オペレーターの Vel > Level / Vel > Tone の量だけ、音量と音色が変わる。Mod Matrix のソース Velocity（最後に弾いた音の強さ）と Voice Velocity（音ごとの強さ）にもなる |
 | ピッチベンド | Performance タブの Bend Range の幅で上下 |
-| CC1（モジュレーション） | Mod Matrix のソース Mod Wheel。何に効くかは音色ごとで、割り当てのない音色では変化しません（収録音色では 8 音色が使っています） |
-| アフタータッチ（チャンネルプレッシャー） | Mod Matrix のソース Aftertouch（収録音色では使っていません） |
+| CC1（モジュレーション） | Mod Matrix のソース Mod Wheel。何に効くかは音色ごとで、割り当てのない音色では変化しません（収録音色では 22 音色が使っています。0.2.0 で足した音色では、名前に Wheel の付くものなど 14 音色） |
+| アフタータッチ（チャンネルプレッシャー） | Mod Matrix のソース Aftertouch（収録音色では Wheel Growl Bass、Wheel Suitcase EP、Wheel Vibrato Lead の 3 音色が使っています） |
 | CC64（サステイン） | 音を伸ばす |
 | CC120 / CC123 | すぐに消音 / すべての音をリリース |
 
@@ -390,8 +405,8 @@ DAW のプロジェクトには、プリセット名だけでなく**すべて�
 ## 9. DAW との連携
 
 - Trance Gate、Arpeggiator、LFO と Delay の Tempo sync は DAW のテンポに合います。テンポが得られない場合は 120 BPM で動きます。DAW を止めている間も、内部の時計で動き続けます（Arpeggiator は最初の鍵盤で、すぐにパターンの頭から始まります）。
-- DAW に公開しているパラメーターは 22 個です: Master Gain、Master Pan、Polyphony、Unison Voices、Unison Detune、Stereo Spread、Quality、Macro 1〜8、FX Bypass All、FX Warmth / Width / Space / Echo、Arp Enabled、Trance Gate Enabled。オペレーターなどの細かい設定を DAW で動かしたいときは、マクロに割り当てて、そのマクロをオートメーションします。
-- FMLUME の中には、編集を取り消す機能（Undo）はありません。DAW の取り消し（Undo）で FMLUME の操作を戻せるかどうかは、DAW によります。DAW が記録できるのは、上の 22 個のパラメーターの変化です。それ以外の設定（Advanced 表示の多くの設定、結線、プリセットの読み込み、Variations の採用など）は DAW のパラメーターとして公開していないので、DAW の取り消しで戻ることは期待できません。
+- DAW に公開しているパラメーターは 23 個です: Master Gain、Master Pan、Polyphony、Unison Voices、Unison Detune、Stereo Spread、Quality、Macro 1〜8、FX Bypass All、FX Warmth / Width / Space / Echo、Arp Enabled、Trance Gate Enabled、Preset Level。最後の Preset Level は 0.2.0 で一覧の最後に足したもので、それまでの 22 個は変えていません（記録済みのオートメーションはそのまま働きます）。オペレーターなどの細かい設定を DAW で動かしたいときは、マクロに割り当てて、そのマクロをオートメーションします。
+- FMLUME の中には、編集を取り消す機能（Undo）はありません。DAW の取り消し（Undo）で FMLUME の操作を戻せるかどうかは、DAW によります。DAW が記録できるのは、上の 23 個のパラメーターの変化です。それ以外の設定（Advanced 表示の多くの設定、結線、プリセットの読み込み、Variations の採用など）は DAW のパラメーターとして公開していないので、DAW の取り消しで戻ることは期待できません。
 - Quality に応じた遅れ（レイテンシー）を DAW に報告しています。
 
 ## 10. 困ったとき
@@ -401,7 +416,7 @@ DAW のプロジェクトには、プリセット名だけでなく**すべて�
 | 音が出ない | OUT の値。Operators タブでキャリア（Output が 0 より大きいオペレーター）が On になっているか。Filter の Cutoff が極端に低くないか。Gate が閉じたパターンになっていないか |
 | プラグインが一覧に出ない | DAW の再スキャン。Cubase では VST3 フォルダー、Logic では Audio Unit の検証結果を確認 |
 | 鍵盤を離しても音が続く | Delay / Reverb の余韻、Release の長さ、サステインペダル（CC64）を確認 |
-| 編集を元に戻したい | FMLUME の中に取り消し（Undo）の機能はありません。プリセットを読み直すか、Variations の試聴中なら **Original** で元の音に戻ります。DAW の取り消しは、DAW に公開している 22 個のパラメーター（9 章）の変化にだけ効くことがあります（DAW によります）。大きく変える前に **Save** で保存しておくと安心です |
+| 編集を元に戻したい | FMLUME の中に取り消し（Undo）の機能はありません。プリセットを読み直すか、Variations の試聴中なら **Original** で元の音に戻ります。DAW の取り消しは、DAW に公開している 23 個のパラメーター（9 章）の変化にだけ効くことがあります（DAW によります）。大きく変える前に **Save** で保存しておくと安心です |
 | DAW のキー操作（スペースキーでの再生など）が効かない | FMLUME は、文字の入力欄（検索、マクロ名、ノブの数値入力、保存のダイアログ）にカーソルがある間だけキーを受け取ります。Esc か Return で入力を終えるか、入力欄の外をクリックすると、キーは DAW に戻ります |
 | 音が歪む | OUT の下のメーターに `LIMIT` が出ていたら、OUT を下げる（和音や Unison を重ねたときに出やすくなります）。出力の安全用のリミッターが働いて、ピークが 0 dBFS を超えないように抑えられている状態です。音色そのものの歪みなら、Drive、Filter の Drive、Feedback、FM Amount を下げる |
 | 音色によって音量がばらつく | 自分の音色は Performance タブの Preset Level で合わせる |
@@ -412,8 +427,9 @@ DAW のプロジェクトには、プリセット名だけでなく**すべて�
 - Windows、AAX、CLAP、AUv3 には対応していません。Intel Mac は実機で確かめていません。
 - FMLUME の中に、編集の取り消し（Undo / Redo）はありません（DAW の取り消しについては 9 章）。
 - MPE、ポリフォニックアフタータッチ、MIDI ラーン、アルペジオの MIDI 出力はありません。
-- フィルター、LFO、Mod Envelope 1 / 2 は全部の音で共通の 1 系統です（音ごとに別々には動きません）。Mod Matrix のソース Velocity と Key Track は、最後に弾いた音の値です。
-- Mod Matrix のルート 9〜16、Polarity、Mod Envelope 2、マクロを行き先にしたルートは、0.1.x の FMLUME では読まれません（16 章の「前の版との互換性」）。
+- フィルター、LFO 1 / 2、Mod Envelope 1 / 2 は全部の音で共通の 1 系統です（音ごとに別々には動きません）。Mod Matrix のソース Velocity と Key Track は、最後に弾いた音の値です。音ごとに動かすには、Voice のソース（Voice Velocity / Voice Key Track / Voice LFO / Voice Mod Envelope）を使います。音ごとに働く行き先は、オペレーターの Ratio・Fixed Hz・Detune・Level・Feedback・Output、FM Amount、Pitch です（16 章）。
+- Mod Matrix のルートは 16 本までです。オペレーターのエンベロープの時間（Attack など）、上部の OUT、Preset Level は、モジュレーションの行き先になりません。
+- Mod Matrix のルート 9〜16、Polarity、Mod Envelope 2、マクロを行き先にしたルート、Voice のソースは、0.1.x の FMLUME では読まれません（16 章の「前の版との互換性」）。
 - Arpeggiator に Latch（離しても鳴り続ける機能）はありません。
 - プリセットを切り替えた瞬間、前の音の余韻にも、新しいプリセットの音量やフィルターがすぐに掛かります。
 - エフェクトの並べ替えは、クロスフェードではなく一瞬音量を下げて行います。
@@ -514,7 +530,9 @@ FM の音作りでは、次のことを覚えておくと便利です。
 | 弾く強さで音色を変える | モジュレーターの Vel > Tone |
 | 1 オクターブ下の音を足す | Ratio 0.5 のキャリアを足す（Output を上げる） |
 | ざらつき、荒さを足す | Feedback、Character マクロ |
-| 揺らぎを足す | Mod Matrix で LFO 1 / LFO 2 を FM Amount や Pitch へ |
+| 揺らぎを足す | Mod Matrix で LFO 1 / LFO 2 を FM Amount や Pitch へ（16 章） |
+| 強く弾いた音だけ、高い音だけを変える | Voice Velocity / Voice Key Track を、モジュレーターの Level や FM Amount へ（16 章の「音作りの例」） |
+| ホイールで表情を付ける | Mod Wheel を、FM Amount、エフェクト、マクロへ（16 章） |
 
 ## 14. 実践的な音作りのレシピ
 
@@ -557,7 +575,7 @@ OP 1 の Ratio 14 と短い Decay が、エレピ特有の「コーン」とい�
 1. 和音を、強弱を付けて弾きます。強く弾くとアタックが硬くなるのは、OP 1 の **Vel > Tone** が 0.800 と大きいためです。
 2. **Tine**（マクロ 5）を右に回すと、OP 1 > OP 2 の FM Amount と OP 1 の Decay が増え、アタックが強く長くなります。**Body**（マクロ 6）は、OP 3 > OP 4 の胴鳴りの明るさです。
 3. **Bell**（マクロ 7）を右に回すと、OP 5（Ratio 4、2 オクターブ上の正弦波）の Output が 0 から最大 0.6 まで上がり、ベルのような高い音が重なります。50 % より左では変わりません。
-4. **Tremolo**（マクロ 8）を右に回すと、Mod Matrix の 1 番（LFO 1 → Pan、LFO 1 は 4.5 Hz）の深さが上がり、音が左右に揺れます。50 % より左では変わりません。
+4. **Tremolo**（マクロ 8）を右に回すと、Mod Matrix の 1 番（LFO 1 → Pan、LFO 1 は 4.5 Hz）の Amount が上がり、音が左右に揺れます。50 % より左では変わりません。
 5. もっと柔らかいエレピにするときは、Advanced 表示で OP 1 の **Level** を `0.550` から `0.35` くらいに下げます。アタックの成分が弱まり、丸い音になります。
 
 ### ベース: FM Bass One
@@ -605,12 +623,12 @@ Pad カテゴリの **Warm FM Pad** は、ゆっくり立ち上がる 2 組の�
 | OP 3 > OP 4 | OP 3: Ratio 2.00、Level 0.500、Attack 1.20 s。FM Amount 1.20 rad。OP 4: Detune 6 ct、Output 0.900 |
 | Filter | Low-pass 12 dB、Cutoff 5200 Hz、Resonance 0.150 |
 | Performance | Unison 2、Detune 12 ct、Spread 80 % |
-| Mod Matrix | 1 番: LFO 1（0.25 Hz）→ OP 1 > OP 2 の FM Amount、深さ 0.040 |
+| Mod Matrix | 1 番: LFO 1（0.25 Hz）→ FM 1>2（OP 1 > OP 2 の FM Amount）、Amount 4 %。2 番: LFO 2（0.13 Hz）→ Filter Cutoff、Amount 0 %（Movement マクロが上げる） |
 
 1. 和音を長く伸ばします。
 2. **Softness**（マクロ 5）を右に回すと、2 つの接続の FM Amount と Filter の Cutoff が下がり、暗く柔らかい音になります。
-3. **Movement**（マクロ 7）を右に回すと、LFO による揺れが深く、速くなります。**Air**（マクロ 8）は、EQ の高域とリバーブの量です。
-4. 揺れを自分で決めるなら、Filter & Mod タブの Mod Matrix の 1 番で、深さを `0.040` から `0.15` くらいに上げます（範囲は −1〜+1）。明るさがゆっくり波打つように変わります。
+3. **Movement**（マクロ 7）を右に回すと、LFO による揺れが深く、速くなります（Mod Matrix の 1 番と 2 番の Amount と、LFO 1 の Rate を上げます）。**Air**（マクロ 8）は、EQ の高域とリバーブの量です。
+4. 揺れを自分で決めるなら、Filter & Mod タブの **Matrix** ページの 1 番で、Amount を `4 %` から `15 %` くらいに上げます（範囲は −100〜+100 %）。明るさがゆっくり波打つように変わります。Operators タブで OP 1 から OP 2 への線をクリックし、FM Amount のノブのリングの上のつまみを上にドラッグしても、同じ Amount を変えられます（16 章）。
 5. 響きの色を変えるなら、OP 3 の **Ratio** を `2` から `3` にします。OP 3 > OP 4 の組の成分の並びが変わり、響きの色が変わります（整数なので、音程ははっきりしたままです）。
 
 ### アルペジオ: Triad Stairs Arp と One Key Minor 7
@@ -690,21 +708,103 @@ FMLUME はアルペジオを MIDI として出力しません。アルペジオ�
 
 ## 16. モジュレーション（Mod Matrix）
 
-Mod Matrix は、LFO やエンベロープ、ベロシティ、マクロなどの「ソース」で、ノブの値を自動で動かす仕組みです。ルート（ソース → 行き先）は 16 本まで作れます。ノブの位置（設定した値）は変わらず、鳴っている音だけが動きます。
+**モジュレーション**は、ノブを手で回す代わりに、LFO やエンベロープ、弾く強さ、ホイールなどに「回してもらう」仕組みです。たとえば、LFO にフィルターの Cutoff を回させれば音がゆっくりうねり、弾く強さに FM Amount を回させれば、強く弾いた音だけ明るくなります。FMLUME では、この割り当てを **Mod Matrix** で行います。割り当て 1 つを**ルート**と呼び、16 本まで作れます（0.1.x では 8 本でした）。
+
+モジュレーションで動くのは、鳴っている音だけです。ノブの位置（設定した値）は変わりません。
+
+**いまの割り当てを確かめる近道**
+
+Factory の音色の多くには、はじめからルートが入っています。ルートを作る前に、まず次の 2 つで、いまの割り当てを見られます（詳しくは、この章の「ソースを選んで編集する」と「ソースの行き先をまとめて見る」）。
+
+- **このソースは何を動かしている？** Advanced 表示の Operators、Filter & Mod の Global Sources、FX の下に並ぶソースの**チップ**（`LFO 1`、`Env 1` など）で、右上の数字の印をクリックします。そのソースのルートが、ほかのタブにある行き先も含めて一覧に出ます。**Go** のある行は、そこからそのノブのある画面へ移れます。
+- **このノブを動かしているのは何？** ノブの右上に数字の印が出ていたら、クリックします。そのノブに届いているルートが並ぶので、変えたい行の **Amount** だけを調整できます（ルートが 1 つだけのノブには、数字ではなく、リングの上につまみが出ます）。
+
+数字は、Off にしたルートも数えます。いまの画面にノブがない行き先は、一覧に `Matrix only` と出ます。その行の **Matrix** を押すと、Matrix ページのそのルートの行へ行けます。
+
+### ソース、行き先、Amount
+
+ルートは、次の 3 つで決まります。
+
+| | 意味 | 例 |
+|---|---|---|
+| **Source**（ソース） | 何で動かすか | LFO 1、Mod Env 1、Velocity、Mod Wheel、Voice LFO … |
+| **Destination**（行き先） | 何を動かすか | Filter Cutoff、Op 1 Level、FM 1>2、Pitch、Macro 1 … |
+| **Amount** | どれだけ動かすか | −100〜+100 %。100 % で行き先の範囲いっぱい。マイナスは逆向き |
+
+行き先の `FM 1>2` は、**OP 1 が OP 2 に掛ける FM の深さ**（OP 1 から OP 2 への接続の **FM Amount**）です。結線図の線は「どのオペレーターがどのオペレーターを変調するか」という音の接続で、ルートは「その深さのノブを何で動かすか」という割り当てです。ルートを作っても、結線は変わりません。
+
+**Level** という名前の行き先は 2 種類あります。`Op 1 Level` のように番号が付くのは**オペレーターごとの Level**、番号のない `Level` は**音色全体の音量**です（ノブはなく、行き先としてだけ選べます）。
+
+ノブの値が出発点で、ソースの値 × Amount の分だけ、そこから動きます。同じ行き先に複数のルートがあれば、全部の量が足されます。範囲の端を超える分は、端で止まります。
+
+**Polarity**（向き）は、ソースを「片側へ」読むか「上下に」読むかです。
+
+- **Unipolar**（片側）: ソースが 0〜1 として働きます。ノブの値から、Amount の向きにだけ動きます。エンベロープ、ベロシティ、ホイールなどが、もともとこの形です。
+- **Bipolar**（上下）: ソースが −1〜+1 として働きます。ノブの値を中心に、上下に動きます。LFO と Key Track が、もともとこの形です。
+- **Auto**（初期値）: そのソースのもともとの形のまま読みます。迷ったら Auto のままで構いません。
+
+Unipolar のソースを Bipolar にすると、ソースが半分のところでノブの値どおり、それより小さいと下へ、大きいと上へ動きます（例: ベロシティで「弱いと暗く、強いと明るく」）。Bipolar のソースを Unipolar にすると、ノブの値から片側にだけ揺れます（例: LFO で、いまの音量から下げる方向にだけ揺らすトレモロ）。
+
+### ソースの一覧
+
+ソースは 20 個あり、3 つのグループに分かれます。
+
+| グループ | ソース（チップの表記） | 値 | Auto の向き |
+|---|---|---|---|
+| **GLOBAL** | LFO 1 / LFO 2 | 周期的な揺れ（Filter & Mod の Global Sources ページで設定） | 上下 |
+| | Mod Env 1 / Mod Env 2（Env 1 / Env 2） | 弾くと始まるエンベロープ（同じページで設定） | 片側 |
+| | Velocity（Vel） | 最後に弾いた音の強さ | 片側 |
+| | Key Track（Key） | 最後に弾いた音の高さ。真ん中の C（画面の鍵盤の C3）で 0、高いとプラス、低いとマイナス。5 オクターブで ±1 | 上下 |
+| | Mod Wheel（Wheel） | モジュレーションホイール（MIDI CC1。画面の MOD） | 片側 |
+| | Aftertouch（AT） | アフタータッチ（チャンネルプレッシャー） | 片側 |
+| **VOICE** | Voice LFO（LFO） | 音ごとに 1 つずつ動く LFO（Voice Sources ページで設定） | 上下 |
+| | Voice Mod Env（Env） | 音ごとのエンベロープ（同じページで設定） | 片側 |
+| | Voice Velocity（Vel） | その音の強さ | 片側 |
+| | Voice Key Track（Key） | その音の高さ（Key Track と同じ目盛り） | 上下 |
+| **MACRO** | Macro 1〜8（M1〜M8） | マクロのノブの値 | 片側 |
+
+LFO と Mod Envelope は、それだけでは音を変えません。ルートで行き先を決めたときに、はじめて働きます。
+
+### Global と Voice
+
+ソースには、**全体で 1 つ**のもの（Global）と、**和音の 1 音ごとに別々**のもの（Voice）があります。
+
+- **Global のソース**（LFO 1 / 2、Mod Env 1 / 2、Velocity、Key Track、Mod Wheel、Aftertouch、マクロ）は、鳴っている全部の音に同じ値を送ります。Velocity と Key Track は、最後に弾いた音の値です（0.1.x と同じ）。和音を弾くと、全部の音が同じように動きます。
+- **Voice のソース**は、音ごとに別の値を持ちます。**Voice Velocity**（その音の強さ）、**Voice Key Track**（その音の高さ）、**Voice LFO**（音ごとに 1 つ）、**Voice Mod Envelope**（その音を弾くと始まり、離すとリリースへ進む。レガートでは続く）。和音の中の強く弾いた音だけ、高い音だけ、あとから弾いた音だけ、というように、1 音ずつ別の変化を付けられます。
+
+たとえば、Velocity を FM Amount へつなぐと、和音の全部の音が「最後に弾いた音の強さ」で同じ明るさになります。Voice Velocity をつなぐと、強く弾いた音だけが明るく、弱く弾いた音は丸いまま、同時に鳴ります。
+
+![Voice Sources ページ（Factory の Staggered Pad）。Voice LFO と Voice Mod Envelope の設定と、いま表示している音](../site/assets/guide/mod_voice.jpg)
+
+- Voice のソースを、オペレーターごとの **Ratio・Fixed Hz・Detune・Level・Feedback・Output**（Level は `Op 1 Level` のような、オペレーターごとのもの）、接続の **FM Amount**、**Pitch** へつなぐと、**音ごと**に働きます（Matrix の Scope が **Voice**）。
+- フィルター、エフェクト、LFO の Rate、音色全体の **Level**（番号のない `Level`）、Pan、マクロは全部の音で 1 つなので、Voice のソースをつないでも音ごとには分かれません。このときは、**いちばん新しく鳴っている音**の値で動きます（Scope は **Global**。Effect の列に `newest note`）。どちらになるかは、チップの右クリックのメニューとノブの右クリックのメニューにも出ます。
+- **Voice LFO**: 波形、Rate、Tempo sync、Start phase は LFO 1 / 2 と同じです。**Retrigger** が ON のとき、音ごとに Start phase から始まるので、ずらして弾いた音は互いにずれて揺れ、同時に弾いた和音は一緒に揺れます。OFF のときは、全部の音が共通の時計に合った位置から始まります（同時に鳴っている音は同じ位置で揺れます）。
+- Voice Sources のページの下に、いまリングと値に表示している音（いちばん新しく鳴っている音）の名前が出ます。
+- 同じ行き先に Global と Voice のルートがあるときは、両方の量が足されます。
+- 既存のルートが自動で Voice に変わることはありません。音ごとにしたいときは、ソースを Voice のものに選び直します。
 
 ### ルートを作る
 
-3 通りあり、どれも同じルートができます（Amount は +25 %）。
+画面の上で作る方法は次の 3 つです。Matrix ページの空いている行からも作れます。どの方法でも同じルートができ、できた直後の Amount は +25 % です。
 
-- **ドラッグ & ドロップ**: Advanced 表示の Operators、Filter & Mod の Global Sources、FX の下に、ソースのチップが 3 つのグループで並びます。**GLOBAL**（LFO 1、LFO 2、Env 1、Env 2、Vel、Key、Wheel、AT）、**VOICE**（LFO、Env、Vel、Key。下の「Global と Voice」）、**MACRO**（M1〜M8）。チップを、変調できるノブまでドラッグして離します。変調できないノブの上では受け付けません。チップの下の細い線は、そのソースのいまの値です。使っているソースのチップは枠が光ります。
-- **チップの右クリック**: 行き先の一覧が出ます。選ぶとルートができます（クリックは、下の「ソースを選んで編集する」です。0.2.0 の最初の試用版まではクリックで一覧でした）。
+- **ドラッグ & ドロップ**: Advanced 表示の Operators、Filter & Mod の Global Sources、FX の下に、`MODULATE` の列があり、ソースのチップが **GLOBAL / VOICE / MACRO** の 3 つのグループで並びます。チップを、動かしたいノブまでドラッグして離します。
+- **チップの右クリック**: 行き先の一覧が出ます。選ぶとルートができます。ドロップするノブのない行き先（Pitch、音色全体の Level、Pan、Macro 1〜8）も、ここから選べます。
 - **ノブの右クリック**: 「Add modulation」からソースを選びます。
 
-チップの列は、ドロップできるノブのある画面にだけ出ます（Rhythm、Performance、Filter & Mod の Voice Sources・Matrix・Macros には出ません）。
+**Matrix ページの空いている行**では、Source と Destination を選びます。どちらかを選んだところで、その行は On になり、Amount に +25 % が入ります。0 % から始めたいとき（マクロで深さを動かすルートなど）は、Amount を 0 に戻します。
+
+![チップをドラッグしている間の表示（Filter & Mod の Global Sources で、LFO 2 をドラッグ中）。枠のあるノブにドロップできる。置けないノブは暗くなる](../site/assets/guide/mod_drag.jpg)
+
+チップの操作は 3 つです。**ドラッグ**は新しいルートの割り当て、**チップ本体のクリック**はソースの選択（そのソースのルートだけを見て変える）、**右上の数字の印のクリック**は、そのソースのルートの一覧です。右クリックでは、行き先の一覧が出ます。
+
+- ドラッグしている間、置けるノブには枠が付き、置けないノブは暗くなります。置けないノブの上に来ると、その理由がステータス行に出ます（行き先にならない設定、オフのオペレーター、ループになる、16 本すべて使っている、など）。上の画面では、LFO 2 自身の Rate（ループになる）と、エンベロープの時間のノブ（行き先にならない）が暗くなっています。
+- ルートができると、ステータス行に `Route 2: Mod Env 1 > Filter Cutoff +25 %.` のように出ます。
+- チップの下の細い線は、そのソースのいまの値です。使っているソースのチップは枠が光り、右上にルートの数が出ます。
+- チップの列は、ドロップできるノブのある画面にだけ出ます（Rhythm、Performance、Filter & Mod の Voice Sources・Matrix・Macros には出ません）。
 
 ### リング
 
-![ルートのあるノブ。外側の細いリングが動く範囲、点がいま鳴っている値](../site/assets/guide/mod_rings.jpg)
+![ルートのあるノブ（Factory の Staggered Pad）。Detune のノブにリングとつまみ、ルートが 3 つある FM Amount のノブに数の印](../site/assets/guide/mod_rings.jpg)
 
 ルートのあるノブには、外側に細いリングが出ます。リングは動く範囲、リングの上の小さな点は、いま鳴っている値です。点は、音が出ていて値が動いているときだけ出ます（止まっているときは出ません）。ルートが働いていない（Off、Amount が 0、下の「効かない理由」に当たる）ときは、リングは出ません。
 
@@ -714,78 +814,190 @@ Mod Matrix は、LFO やエンベロープ、ベロシティ、マクロなど�
 
 1 つのノブに複数のソースを送ると、リングの上のどのつまみがどのソースのものか分かりにくくなります。そこで、チップの列で**ソースを選ぶ**と、そのソースのルートだけを見て、変えられます。
 
+![Voice の LFO のチップを選んだところ（Factory の Staggered Pad）。このソースが動かすノブだけが強く表示され、つまみが付く](../site/assets/guide/mod_focus.jpg)
+
 - **選んでいないとき（左端の `ALL` が点いています）**: リングは、全部のルートを合わせた範囲です。ルートが 1 つだけのノブには、つまみがそのまま出ます。2 つ以上あるノブには、つまみを重ねずに、リングの右上に**ルートの数**の丸い印（`3` など）が出ます。
 - **チップをクリックして選ぶと**: そのソースが動かしているノブと、そのソースの範囲が強く出て、つまみが付きます。ほかのリングは薄くなります。つまみを上下にドラッグすると、**選んだソースのルートの Amount だけ**が変わります。
 - **解除**: `ALL` をクリック、同じチップをもう一度クリック、または Esc キー。
 - **数の印をクリック**すると、そのノブの全部のルート（Off のものも）が小さな画面に並びます。行ごとに、Amount のスライダーと数値、Pol、On / Off、**Matrix**（Matrix ページで、そのルートの行を見せます）、**x**（削除）があります。Pol のボタンは今の設定（**Auto** / **Uni** / **Bi**）を示し、押すたびに Auto → Uni → Bi → Auto と切り替わります。Auto のときにそのソースが実際にどう読まれるか（両方向か、片方向か）は、ボタンにマウスを置くと出ます。Esc、画面の外のクリック、Close で閉じます。
 - 選んでいるソースは、画面の表示だけの状態です。音色にも DAW のプロジェクトにも保存されず、音は変わりません。
 
+![ノブの数の印をクリックしたところ（Factory の Staggered Pad）。FM 1>2 の FM Amount へのルート 3 本（LFO 1、Voice LFO、Voice Key Track）が並ぶ](../site/assets/guide/mod_knob_routes.jpg)
+
+**同じ「3」でも、数えているものが違います。** Staggered Pad では、VOICE の **LFO** のチップにも、接続 1 > 2 の **FM Amount** のノブにも `3` が出ます。
+
+- **ノブの `3`** は、そのノブ（FM 1>2）に**届いている**ルートの数です。開くと、LFO 1（+4 %）、Voice LFO（+7 %）、Voice Key Track（−20 %）の 3 本が並びます（上の画面）。
+- **チップの `3`** は、そのソース（Voice LFO）が**動かしている**行き先の数です。開くと、FM 1>2（+7 %）、FM 3>4（−6 %）、Op 4 Detune（+3 %）の 3 つが並びます（次の節の画面）。
+
+Voice LFO → FM 1>2 の 1 本は、どちらの一覧にも出ます。FM 1>2 の揺れのうち、Voice LFO の分だけを変えたいときは、どちらの一覧からでも、その行（ノブの側では `Voice LFO` の行、チップの側では `FM 1>2` の行）の Amount を調整します。LFO 1 と Voice Key Track のルートは変わりません。
+
 ### ソースの行き先をまとめて見る
 
 ルートを持っているソースのチップには、右上に**そのソースのルートの数**の丸い印が出ます（Off のルートも、ほかのタブにある行き先も、全部数えます。ルートがなければ印は出ません）。
 
+![チップの数の印をクリックしたところ（Factory の Staggered Pad）。Voice LFO の行き先 3 つ（FM 1>2、FM 3>4、Op 4 Detune）が、場所と一緒に並ぶ](../site/assets/guide/mod_source_routes.jpg)
+
 - **数の印をクリック**すると、そのソースの全部のルートが小さな画面に並びます。行は行き先（`Op 1 Level` など）で、その下に、行き先のある場所（`Operators > OP 1`、`FX > Chorus`、`Filter & Mod > Macros` など）が出ます。行ごとの Amount、Pol（Auto / Uni / Bi）、On / Off、**Matrix**、**x**（削除）は、ノブの側の一覧と同じです。同じソースと行き先のルートが 2 本あっても、操作した行のルートだけが変わります。
 - **Go** を押すと、その行き先のあるタブ（必要なら、オペレーター、接続、エフェクト、マクロ）を開き、ノブを少しの間だけ枠で示します。音もパラメーターも変わらず、選んでいるソースもそのままです。
-- 行き先のノブが画面にないルート（オフにしたオペレーターや、いまの結線にない接続）には、場所の代わりに `Matrix only` と出て、**Go** はありません。**Matrix** で、Matrix ページのその行へ行けます。
-- チップの**印以外の場所**のクリックは、今までどおりソースを選びます。ドラッグ（印の上から始めても）はノブへの割り当て、右クリックは行き先の一覧です。
+- 行き先のノブが画面にないルートには、場所の代わりに、理由と `Matrix only` が出て（オフにしたオペレーターは `OP 3 is off: Matrix only`、いまの結線にない接続は `Not in this routing: Matrix only`、Pitch・音色全体の Level・Pan は `No knob: Matrix only`）、**Go** はありません。**Matrix** で、Matrix ページのその行へ行けます。
+- チップの**印以外の場所**のクリックはソースを選びます。ドラッグ（印の上から始めても）はノブへの割り当て、右クリックは行き先の一覧です。
 - Esc は、一覧が開いていれば一覧を閉じ、開いていなければソースの選択を解除します。
 
 ### ノブの右クリックメニュー
 
-- いまのルートが、ソースと Amount と一緒に並びます。それぞれのサブメニューで、**Amount**（±100 %、±50 %、±25 %、±10 %）、**Polarity**、**On**（一時的に止める）、**Show in the Matrix**、**Remove** を選べます。働いていないルートには、理由が括弧で出ます。
-- マクロの割り当ても表示されます（編集は Macros ページで）。
-- 16 本すべて使っているときは、「Add modulation」は選べません。
+Advanced 表示の、行き先になるノブを右クリックすると、「Reset to default」「Type a value...」の下に、次の項目が出ます。
+
+- **Macro assignments**: そのノブに掛かっているマクロの割り当て（マクロ名と量）。表示だけで、編集は Macros ページで行います。
+- **Modulation**: いまのルートが、`Route 3: Voice LFO (each note)   +7 %` のように、ソースと Amount と一緒に並びます。それぞれのサブメニューで、**Amount**（±100 %、±50 %、±25 %、±10 %）、**Polarity**（Auto / Unipolar / Bipolar）、**On**（一時的に止める）、**Show in the Matrix**、**Remove** を選べます。働いていないルートには、理由が括弧で出ます。ルートがなければ `No modulation yet` と出ます。
+- **Add modulation**: ソースを、Global / Voice / Macros のグループから選びます。Voice の見出しは、そのノブで音ごとに働くなら `Voice: each note by itself`、そうでなければ `Voice: reads the newest note` です。16 本すべて使っているときは選べません。
 
 ### Matrix ページ
 
-![Matrix ページ。16 本が 1 画面に並び、右端に効き方と、効かない理由が出る](../site/assets/guide/mod_matrix.jpg)
+Filter & Mod タブの **Matrix** ページには、16 本のルートが 1 画面に並びます。
+
+![Matrix ページ。右端に効き方と、効かない理由が出る（説明のために、いろいろなルートを並べた例）](../site/assets/guide/mod_matrix.jpg)
 
 | 列 | 内容 |
 |---|---|
 | On | ルートの ON / OFF |
 | Source | ソース。LFO 1 / LFO 2 / Mod Env 1 / Mod Env 2 / Velocity / Key Track / Mod Wheel / Aftertouch / Macro 1〜8 / Voice Velocity / Voice Key Track / Voice LFO / Voice Mod Env |
-| Scope | **Voice**: 音ごとに働く。**Global**: 全部の音に同じ値（下の「Global と Voice」） |
-| Destination | 行き先（下の表）。いまある接続と、ON のオペレーター・エフェクトだけが選べます |
+| Scope | **Voice**: 音ごとに働く。**Global**: 全部の音に同じ値（上の「Global と Voice」） |
+| Destination | 行き先（下の表）。いまある接続と、ON のオペレーターだけが選べます |
 | Amount | −100〜+100 %。100 % で行き先の範囲いっぱい。マイナスは逆向き |
-| Polarity | **Auto**: ソースの向きのまま（LFO と Key Track は上下に、ほかは片側へ動く）。**Unipolar**: 片側だけへ動く。**Bipolar**: 上下に動く |
+| Polarity | **Auto** / **Unipolar** / **Bipolar**（上の「ソース、行き先、Amount」） |
 | Curve | Linear / Exp / S-Curve |
 | × | ルートを消す |
-| Effect | 効き方（`±25 % of the range` など）。働いていないときは、黄色でその理由 |
+| Effect | 効き方（`±25 % of the range`、マクロなら `+50 % of the macro` など）。働いていないときは、黄色でその理由 |
 
 **行き先**
 
 | グループ | 行き先 |
 |---|---|
 | オペレーター | Ratio、Fixed Hz、Detune、Level、Feedback、Output |
-| FM | いまある接続の FM Amount（Mod Matrix が新しい接続を作ることはありません） |
+| FM | いまある接続の FM Amount（一覧では `FM 1>2` のように出ます。Mod Matrix が新しい接続を作ることはありません） |
 | フィルター・LFO | Cutoff、Resonance、Drive、LFO 1 Rate、LFO 2 Rate |
-| 全体 | Pitch（±12 半音）、Level、Pan |
+| 全体 | Pitch（−12〜+12 半音）、Level、Pan |
 | エフェクト | 各エフェクトの Wet、Drive の Gain / Tone、Chorus の Rate / Depth / Width、Phaser と Flanger の Rate / Depth / Feedback、Delay の Feedback / Stereo、Reverb の Size |
 | マクロ | Macro 1〜8（マクロの値を動かす。マクロの割り当てがすべて一緒に動く） |
 
-上部の OUT と、Performance タブの Preset Level は行き先になりません。
+行き先にならないもの: オペレーターのエンベロープの時間（Attack / Decay / Sustain / Release）、Vel > Level・Vel > Tone・Key Track・Phase、Mod Envelope の時間、EQ の設定、コンプレッサーと Bitcrusher の Wet 以外の設定、Drive の Trim、Delay の Time、Reverb の Decay / Pre Delay / Damping、上部の OUT、Performance タブの Preset Level。
 
 **効かない理由**（Effect の列とメニューに出る）: Off、ソースや行き先が未選択、ループ（マクロでマクロを動かす、LFO で自分の Rate を動かす、ほかのルートやマクロを通って元のソースへ戻る。例: LFO 1 → LFO 2 Rate と LFO 2 → LFO 1 Rate）、オペレーターが OFF、Ratio / Fixed Hz のモードが違う、FM の接続がない、フィルターが Off、LFO がテンポ同期中（Rate は効かない）、エフェクトが OFF・FX Bypass、マクロに割り当てがない、Amount が 0。
 
-### マクロとルート
+### マクロやベロシティの設定との関係
 
-- マクロはソースにも行き先にもなります。マクロを行き先にすると、マクロのノブの位置は変わらず、マクロが動かす割り当て全部が動きます。マクロをソースにしたルートは、その動いた後の値を読みます。
+FMLUME には、Mod Matrix のほかにも、前からある「決まった形のモジュレーション」があります。どれも 0.1.x のまま働き、Mod Matrix のルートは、その上に足されます。
+
+| 前からある仕組み | 働き | Mod Matrix との関係 |
+|---|---|---|
+| オペレーターの **Vel > Level** / **Vel > Tone** | 弾く強さで、そのオペレーターの音量と、掛ける変調の強さが変わる（音ごと） | そのまま働きます。ベロシティでほかの設定（Feedback、Ratio、エフェクトなど）を動かしたいとき、効き方を細かく決めたいときに、Velocity / Voice Velocity のルートを足します |
+| オペレーターの **Key Track** | 音程が鍵盤にどれだけ付いていくか | 別のものです。ソースの Key Track / Voice Key Track は、鍵盤の高さで「ほかの設定」を動かします |
+| **マクロ**（Macro Editor の割り当て） | マクロのノブを 50 % から回すと、割り当てた設定がまとめて動く | 同じ設定にマクロの割り当てとルートの両方があれば、両方が効きます。マクロはルートのソースにも行き先にもなります（下） |
+| **FX** の Warmth / Width / Space / Echo | エフェクトをまとめて動かす 4 つのノブ | そのまま働きます。エフェクトの設定には、ルートを別に足せます |
+| **LFO 1 / 2**、**Mod Envelope** | 行き先は決まっていません | ルートを作るまで、何も動かしません。Factory 音色の揺れ（Pan、FM Amount、Pitch など）は、すべて Mod Matrix のルートで作ってあります |
+| Trance Gate、Arpeggiator | リズム（Rhythm タブ） | Mod Matrix とは別に働きます |
+
+**マクロとルート**
+
+- マクロは、ソースにも行き先にもなります。マクロを**行き先**にすると、マクロのノブの位置は変わらず、マクロが動かす割り当て全部が一緒に動きます（Effect の列は `+50 % of the macro`）。Macros ページでは、マクロ名の右に `Moved by: LFO 2 +30 % (route 3)` のように出ます。
+- マクロを**ソース**にしたルートは、その動いた後の値を読みます。
 - マクロでマクロを動かすルートは作れません（ループになるため）。
-- Macro Editor の割り当て先「Mod matrix depths (routes 1-8)」で、マクロがルート 1〜8 の Amount を動かせます（今までどおり）。
+- Macro Editor の Target には「Mod matrix depths (routes 1-8)」のグループがあり、`Mod 1 Depth`〜`Mod 8 Depth` を選ぶと、マクロがルート 1〜8 の Amount を動かせます（0.1.x からの機能。ルート 9〜16 は対象外です）。このとき、ルートの Amount が 0 % でも、マクロを回した分だけ働きます。Factory 音色の Movement、Tremolo、Vibrato などのマクロは、この形です。
 
-### Global と Voice
+### FM 音源ならではの使い方
 
-![Voice Sources ページ。Voice LFO と Voice Mod Envelope の設定と、いま表示している音](../site/assets/guide/mod_voice.jpg)
+FMLUME のモジュレーションは、フィルターやエフェクトだけでなく、FM の音色を決めている設定そのものを動かせます。
 
-- **Global のソース**（LFO 1 / 2、Mod Env 1 / 2、Velocity、Key Track、Mod Wheel、Aftertouch、マクロ）は、鳴っている全部の音に同じ値を送ります。Velocity と Key Track は、最後に弾いた音の値です（前の版と同じ）。
-- **Voice のソース**は、音ごとに別の値を持ちます。**Voice Velocity**（その音の強さ）、**Voice Key Track**（その音の高さ。真ん中の C で 0）、**Voice LFO**（音ごとに 1 つ）、**Voice Mod Envelope**（その音を弾くと始まり、離すとリリースへ進む。レガートでは続く）。和音の 1 音ずつに、強さや高さに応じた別の変化を付けられます。
-- Voice のソースを、オペレーターの Level・Ratio・Fixed Hz・Detune・Feedback・Output、FM Amount、Pitch へつなぐと、**音ごと**に働きます（Matrix の Scope が Voice）。フィルター、エフェクト、LFO の Rate、Level、Pan、マクロは全部の音で 1 つなので、**いちばん新しく鳴っている音**の値を読みます（Scope が Global。Effect の列に「newest note」）。どちらになるかは、チップのメニューとノブの右クリックのメニューにも出ます。
-- **Voice LFO**: 波形、Rate、Tempo sync、Start phase は LFO 1 / 2 と同じです。**Retrigger** が ON のとき、音ごとに Start phase から始まります。OFF（Free）のときは、全部の音が共通の時計に合った位置から始まります。
-- Voice Sources のページの下に、いまリングと値に表示している音（いちばん新しく鳴っている音）の名前が出ます。
-- 同じ行き先に Global と Voice のルートがあるときは、両方の量が足されます。
-- オペレーターのエンベロープの時間（Attack など）は行き先にできません。
+- **FM Amount**（接続ごと）と、モジュレーターの **Level**: 明るさ（倍音の量）が動きます。LFO なら明るさのうねり、Voice Velocity なら弾く強さでの明るさ、Voice Key Track なら音域ごとの明るさ、Voice Mod Envelope なら音ごとのアタックや「あとから開く」動きになります。FM Amount の範囲は 0〜16 rad と広いので、Amount は小さめ（数 %〜10 % くらい）から試すと扱いやすくなります。
+- キャリアの **Level** / **Output**: そのキャリアの音量が動きます。あるキャリアだけを強く弾いたときに足す（Voice Velocity → Output）、押さえている間に重ねていく（Voice Mod Envelope → Output）、といった使い方ができます。Output が 0 のオペレーターでも、ルートで上がれば聞こえます。
+- **Ratio**: モジュレーターの Ratio を動かすと倍音の並びが動き、キャリアの Ratio を動かすと音程が動きます。大きく動かすと音程感がなくなるので、効果音や、弾いた瞬間だけの小さな動き（数 %）に向きます。Fixed Hz のオペレーターでは、Ratio ではなく **Fixed Hz** が行き先になります。
+- **Detune**: 音ごとの Voice LFO でわずかに動かすと、和音の中でうなりがゆっくり変わります。
+- **Feedback**: ざらつきや、のこぎり波のような明るさが動きます。Mod Wheel やアフタータッチで「うなり」を足すのに向きます。
+- **Pitch**: 全体の音程です（行き先の範囲は −12〜+12 半音の 24 半音分なので、Amount 1 % が約 0.24 半音。上下に揺れる LFO なら、Amount 1 % で ±0.24 半音ほどのビブラートです）。ビブラートや、弾いた瞬間のしゃくり上げに使います。ノブはないので、チップの右クリックか Matrix ページで選びます。
+- フィルターは全部の音に 1 つだけ掛かります。Cutoff を Voice のソースで動かしても、音ごとには分かれません（いちばん新しく鳴っている音の値で動きます）。音ごとに明るさを変えたいときは、フィルターではなく FM Amount やモジュレーターの Level を行き先にします。
+
+### 音作りの例
+
+どの例も Factory プリセットから始めます。終わったら **Save** で別の名前を付けて保存すると、元のプリセットは変わりません（FMLUME の中に Undo はないので、戻したいときはプリセットを読み直します）。数値は一例です。耳で確かめながら決めてください。
+
+**例 1: 弾くたびにフィルターが開いて閉じる（Dyno Bark、Mod Env 1 → Cutoff）**
+
+基本の形です。エンベロープ（Global）でフィルターを動かします。
+
+1. E.Piano の **Dyno Bark** を読み込み、**ADVANCED** を押して **Filter & Mod** タブの **Global Sources** ページを開きます。
+2. Filter の **Cutoff** の値をクリックして `800` と入れます（元は 4200 Hz）。音がこもります。
+3. **Mod Envelope 1** の **Decay** を `0.3` s、**Sustain** を `0` にします。
+4. 下の列の GLOBAL の **Env 1** のチップを、**Cutoff** のノブまでドラッグして離します。Cutoff にリングとつまみが出て、ステータス行に `Route 2: Mod Env 1 > Filter Cutoff +25 %.` と出ます。
+5. リングの上の**つまみ**を上へドラッグして、`+40 %` くらいにします。
+6. 鍵盤を弾きます。弾いた瞬間にフィルターが開き、0.3 秒ほどで閉じる、ワウのようなアタックになります。Decay を延ばすとゆっくり閉じ、つまみを下げると変化が小さくなります。
+
+![例 1 の結果。Cutoff のノブのリングが、800 Hz から上へ開く範囲を示す](../site/assets/guide/mod_example_env_cutoff.jpg)
+
+Mod Env 1 は全体で 1 つなので、和音に音を弾き足すと、鳴っている全部の音のフィルターが一緒に開き直します。
+
+**例 2: 強く弾いた音だけ金属的にする（Crystal Bell、Voice Velocity → FM Amount）**
+
+Voice のソースで、和音の 1 音ずつに別の明るさを付けます。
+
+1. Bell の **Crystal Bell** を読み込み、**ADVANCED** の **Operators** タブを開きます。
+2. 結線図で、OP 1 から OP 3 への線をクリックします。右側に `Connection 1 > 3` と **FM Amount**（`2.20 rad`）が出ます。
+3. 下の列の **VOICE** の **Vel** のチップ（GLOBAL の Vel ではなく、緑の VOICE のほう）を、FM Amount のノブまでドラッグして離します。
+4. できた直後の +25 % は、この行き先には強すぎます（最大で +4 rad）。つまみを下へドラッグするか、ノブを右クリックして、ルートのサブメニューの Amount から `+10 %` を選びます。
+5. 和音を、1 音だけ強く、ほかは弱く弾きます。強く弾いた音だけ、打った瞬間の金属的な響きが強くなります。
+
+![例 2 の結果。接続 1 > 3 の FM Amount に、Voice Velocity のルート（+10 %）のリングとつまみが付く](../site/assets/guide/mod_example_voice_velocity.jpg)
+
+同じことを GLOBAL の Vel でやると、和音の全部の音が、最後に弾いた音の強さで一緒に変わります。聴き比べると、Global と Voice の違いが分かります。Matrix ページでは、このルートの Scope が **Voice** になっています。
+
+**例 3: 低い音は太く、高い音は澄ませる（Classic Tines、Voice Key Track → モジュレーターの Level）**
+
+鍵盤の高さで、FM の変調の強さを変えます。
+
+1. E.Piano の **Classic Tines** を読み込み、**ADVANCED** の **Operators** タブで、結線図の OP 1 の箱をクリックします（OP 1 は、アタックの硬い成分を作るモジュレーターです）。
+2. 下の列の **VOICE** の **Key** のチップを、**Level & Response** の **Level** のノブ（`0.550`）までドラッグして離します。
+3. つまみを下へドラッグして、Amount をマイナスの `−30 %` くらいにします（Matrix ページの Amount のスライダーでも変えられます）。
+4. 低い音域と高い音域を弾き比べます。真ん中の C（画面の鍵盤の C3）より高い音ほど OP 1 の Level が下がってアタックが丸く、低い音ほど上がって硬く、太くなります。−30 % のとき、1 オクターブにつき Level の範囲の 6 % ずつ変わります。
+
+![例 3 の結果。OP 1 の Level に、Voice Key Track のルート（−30 %）。Key Track は上下に働くので、リングはノブの値の両側に伸びる](../site/assets/guide/mod_example_key_track.jpg)
+
+プラスの Amount にすると逆に、高い音ほど明るくなります。
+
+**例 4: ホイールでビブラートを掛ける（Wheel Vibrato Lead の仕組み）**
+
+Factory の **Wheel Vibrato Lead**（Lead）は、モジュレーションホイールを上げたときだけビブラートが掛かります。Filter & Mod タブの Matrix ページと Macros ページを見ると、3 つの組み合わせでできています。
+
+![Wheel Vibrato Lead の Matrix ページ（ホイールを上げ、1 音を押さえているところ）](../site/assets/guide/mod_example_wheel_vibrato.jpg)
+
+- ルート 2: **LFO 1 → Pitch**、Amount 0 %。ビブラートの通り道です。このままでは掛かりません。
+- マクロ 8（**Vibrato**）: Target が `Mod 2 Depth`（ルート 2 の Amount）。マクロを 50 % から右に回すと、ビブラートが深くなります。
+- ルート 3: **Mod Wheel → Macro 8**、Amount +50 %。ホイールがマクロ 8 を右へ回すのと同じ働きをします（ノブの位置は変わりません）。
+
+ルート 4 と 5 は別の表情です（アフタータッチと、音ごとの弾く強さで、FM 1>2 が明るくなります）。ルート 1 は使っていない行です（Amount が 0 で、マクロも動かしていないので `Amount is 0` と出ます）。
+
+自分の音色に同じ仕組みを作る手順:
+
+1. **Matrix** ページの 1〜8 番の空いている行で、Source に **LFO 1**、Destination に **Pitch** を選び、Amount を 0 % にします（選んだ直後は +25 % が入っていて、そのままでは深すぎるビブラートが常に掛かります。Amount の数値をクリックして `0` と入れるか、スライダーで 0 に戻します）。Global Sources ページで LFO 1 の Rate を 5〜6 Hz にします。
+2. **Macros** ページで Macro 8 を選び、空いている行の Target で、その行の番号の `Mod n Depth` を選びます。Amount は `0.01` くらいから試します（Wheel Vibrato Lead は 0.009 です。Pitch の範囲は広いので、小さな値で十分です）。名前の欄に `Vibrato` と入れておくと、Simple 表示のノブにその名前が出ます。
+3. **Matrix** ページの別の空いている行で、Source に **Mod Wheel**、Destination に **Macro 8** を選び、Amount を +50 % にします。
+4. 音を伸ばして、画面の MOD（または MIDI キーボードのホイール）を上げます。ビブラートが掛かります。Simple 表示の Vibrato のノブを右に回しても、同じビブラートが掛かります。
+
+**例 5: とても遅い LFO で、マクロごと動かす（Tide Pad の仕組み）**
+
+Factory の **Tide Pad**（Pad）は、LFO 2（0.06 Hz。1 周に約 17 秒）が **Macro 1（Brightness）** を動かします。Brightness には FM Amount 2 つ、Filter Cutoff、Level が割り当てられているので、音色とフィルターと音量が、潮の満ち引きのように一緒に動きます。
+
+![Tide Pad の Macros ページ。マクロ名の右に「Moved by: LFO 2 +30 % (route 3)」と出る](../site/assets/guide/mod_example_macro_lfo.jpg)
+
+自分の音色で試す手順（例: Pad の **Warm FM Pad**）:
+
+1. **Filter & Mod** タブの **Global Sources** ページで、LFO 2 の **Rate** を `0.06` Hz くらいにします。
+2. 下の列の GLOBAL の **LFO 2** のチップを**右クリック**し、一覧の Macros から **Macro 1** を選びます（マクロは Advanced 表示にノブがないので、ドラッグではなくメニューで選びます）。
+3. **Matrix** ページで、できたルートの Amount を `30 %` くらいにします。
+4. 和音を長く伸ばします。明るさ、フィルター、音量がゆっくり一緒に動きます。Simple 表示の **Brightness** のノブは動きませんが、ノブを回すと、うねりの中心が変わります。
 
 ### 前の版との互換性
 
-- 前の版で保存したプリセットと DAW のプロジェクトは、同じ音で開きます。
-- 新しい機能（ルート 9〜16、Polarity、Mod Envelope 2、マクロを行き先にしたルート、Voice のソース）を使った音色を 0.1.x の FMLUME で開くと、その部分だけが無視されて鳴ります（ルート 1〜8 の、0.1.x にある機能は残ります）。0.1.x で保存し直すと、無視された部分は失われます。
+- 0.1.x で保存したプリセットと DAW のプロジェクトは、同じ音で開きます。既存のパラメーターとプリセットの形式は変えていません。0.1.x からの 152 の Factory 音色は、名前も音もそのままです。このことは、自動の検証（0.1.2 との音声の比較、0.1.0〜0.1.2 で保存した状態の読み込み）で確かめています。
+- Global のソース（LFO 1 / 2、Mod Envelope 1、Velocity、Key Track など）の働きは 0.1.x と同じです。既存のルートが自動で Voice に変わることはありません。
+- DAW のパラメーターは、一覧の最後に「Preset Level」が 1 つ増えました。それまでの 22 個は変えていないので、記録済みのオートメーションはそのまま働きます。
+- **0.2.0 で作った音色やプロジェクトを 0.1.x で開いた場合**: 新しい機能（ルート 9〜16、Polarity、Mod Envelope 2、マクロを行き先にしたルート、Voice のソース）を使った部分だけが無視されて鳴ります。ルート 1〜8 の、0.1.x にもある部分はそのまま鳴ります。0.1.x で保存し直すと、無視された部分は失われます。Preset Level のオートメーションも 0.1.x では使われません（音色に保存された値で鳴ります）。0.2.0 で足した 24 音色は新しい機能を使っているので、0.1.x では同じ音になりません。
+- 実際の DAW では、Cubase（VST3）で確かめています。Logic Pro（Audio Unit）と Intel Mac の実機では、まだ確かめられていません。
