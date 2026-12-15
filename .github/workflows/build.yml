@@ -1,21 +1,27 @@
 name: build
 # Runs for every push of a branch, and for pull requests from forks (a pull request from a branch of this
-# repository is already built by its push). Nothing is built for changes that touch only documents that no
-# build step reads: docs/ (except docs/USER_GUIDE.md, which site/guide.html is made from) and the Markdown
-# files at the top. Everything else - sources, CMake, scripts, the workflow, site/ - builds.
+# repository is already built by its push). Nothing is built for changes that touch only files that no build
+# step reads: docs/, site/ (the redirect pages and the pictures of the user guide; published by pages.yml),
+# licenses/ (the full third-party licence texts) and the Markdown files at the top. The user guide is checked
+# by the light workflow docs.yml instead (and by the first step below whenever this workflow runs).
+# Everything else - sources, CMake, scripts, the workflow, images and resources the build uses - builds.
+# A tag push and a manual run (workflow_dispatch) always build.
 on:
   push:
     paths:
       - "**"
       - "!docs/**"
+      - "!site/**"
+      - "!licenses/**"
       - "!*.md"
-      - "docs/USER_GUIDE.md"
   pull_request:
     paths:
       - "**"
       - "!docs/**"
+      - "!site/**"
+      - "!licenses/**"
       - "!*.md"
-      - "docs/USER_GUIDE.md"
+  workflow_dispatch:
 permissions:
   contents: read
 
@@ -26,7 +32,7 @@ concurrency:
 
 jobs:
   macos:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -85,7 +91,7 @@ jobs:
   # distribution build accepts - the checks of the series), in parallel with the build and the tests. It only
   # configures; nothing is built.
   guards:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-latest
     timeout-minutes: 30
     steps:

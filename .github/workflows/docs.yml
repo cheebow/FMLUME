@@ -1,0 +1,36 @@
+# The user guide check, without the build: docs/USER_GUIDE.md has one title, headings no deeper than ###, and
+# every picture it names is in the repository (scripts/build_guide.py). Runs in seconds on changes to the guide,
+# its pictures or the checker, so that a documentation change does not start the macOS build (build.yml).
+name: docs
+
+on:
+  push:
+    paths:
+      - "docs/USER_GUIDE.md"
+      - "site/assets/guide/**"
+      - "scripts/build_guide.py"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "docs/USER_GUIDE.md"
+      - "site/assets/guide/**"
+      - "scripts/build_guide.py"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guide:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: User guide is well formed and its pictures exist
+        run: python3 scripts/build_guide.py --check
