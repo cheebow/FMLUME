@@ -171,7 +171,9 @@ void WaveView::paint (juce::Graphics& g)
     float y1 = 0.0f, y2 = 0.0f;
     for (int i = 0; i <= n; ++i)
     {
-        float ph = 2.0f * (float) i / (float) n + state.phaseOffset; // two cycles
+        // two cycles. Phase only applies with Key sync (a new note starts there); without it the phase runs free, so
+        // the picture does not shift.
+        float ph = 2.0f * (float) i / (float) n + (state.keySync ? state.phaseOffset : 0.0f);
         ph -= std::floor (ph);
         float y = 0.0f;
         switch (state.waveform)

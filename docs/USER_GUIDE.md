@@ -193,7 +193,7 @@ FM の音は、6 つのオペレーター（OP 1〜6）のつなぎ方で決ま�
 
 | パネル | 設定 |
 |---|---|
-| Oscillator | 波形の図（表示のみ）、波形（Sine / Triangle / Saw / Pulse）、音程の決め方（Ratio (follows the key) / Fixed Hz。Fixed Hz にすると鍵盤に関係なく同じ高さ）、**Key sync**（ON: 弾くたびに Phase の位置から始まる）、**Snap ratio**（ON: Ratio のノブが 0.5 刻み、1 未満では 1/8 刻みに止まる。数値入力には効きません）。ノブは **Ratio**（または **Fixed Hz**）、**Detune**（±100 セント）、**Feedback**（自分自身への変調）、**Phase** |
+| Oscillator | 波形の図（表示のみ）、波形（Sine / Triangle / Saw / Pulse）、音程の決め方（Ratio (follows the key) / Fixed Hz。Fixed Hz にすると鍵盤に関係なく同じ高さ）、**Key sync**（ON: 弾くたびに Phase の位置から始まる。OFF: 位相は止まらずに回り続け、Phase は使わない。そのとき Phase のノブは薄く表示され、波形の図も Phase でずれない。値は残る）、**Snap ratio**（ON: Ratio のノブが 0.5 刻み、1 未満では 1/8 刻みに止まる。数値入力には効きません）。ノブは **Ratio**（または **Fixed Hz**）、**Detune**（±100 セント）、**Feedback**（自分自身への変調）、**Phase** |
 | Envelope | 音量（モジュレーターなら音色）の時間変化。図の点をドラッグして変えられます（1 つ目: Attack の時間、2 つ目: 左右で Decay の時間・上下で Sustain の高さ、3 つ目: Release の時間）。下の 4 つのノブでも同じ値を変えられます |
 | Level & Response | **Level**（キャリアなら音量、モジュレーターなら掛かる強さ）、**Output**（そのオペレーターを直接聞かせる量。0 より大きいとキャリアになる）、**Vel > Level**（弱く弾くと音量が下がる度合い）、**Vel > Tone**（弱く弾くと、このオペレーターが掛ける変調が弱まる度合い）、**Key Track**（音程が鍵盤にどれだけ付いていくか） |
 

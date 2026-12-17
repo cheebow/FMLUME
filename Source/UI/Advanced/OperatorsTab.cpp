@@ -73,7 +73,7 @@ OperatorsTab::OperatorsTab (Ctx& c)
                      o.pitchMode = (PitchMode) v;
                      o.keyTracking = v == (int) PitchMode::Fixed ? 0.0f : 1.0f; // fixed frequencies ignore the keyboard by default
                  }),
-      keySync (c, "Key sync", "On: the wave restarts at the Phase value on every note. Off: free-running phase.",
+      keySync (c, "Key sync", "On: the wave restarts at the Phase value on every note. Off: free-running phase (Phase is not used).",
                [this] (const Preset& p) { return selectedOperator (p, ctx).keySync; },
                [this] (Preset& p, bool v) { selectedOperator (p, ctx).keySync = v; }),
       ratio (c, pc::op (0, kOpRatio), "Ratio"), detune (c, pc::op (0, kOpDetune), "Detune"), feedback (c, pc::op (0, kOpFeedback), "Feedback"),
@@ -398,7 +398,8 @@ void OperatorsTab::refresh (const Preset& p)
     {
         if (! k->isVisible()) continue; // hidden knobs are refreshed when they are shown again (setExpanded refreshes)
         k->refresh();
-        k->setAlpha (o.enabled ? 1.0f : 0.45f);
+        // Phase is only used with Key sync: dimmed (still editable, the value is kept) without it
+        k->setAlpha (o.enabled && (k != &phase || o.keySync) ? 1.0f : 0.45f);
     }
     if (! expanded)
     {
