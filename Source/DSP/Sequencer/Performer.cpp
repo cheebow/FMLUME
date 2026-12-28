@@ -19,6 +19,9 @@ void Performer::reset()
     arpWasEnabled = false;
     patternPos = 0;
     lastStep = INT64_MIN;
+    lastRate = -1;
+    lastStepPos = 0.0;
+    minStepPos = -1.0e300;
     origin = 0.0;
     arpIdle = true;
     numArpSounding = 0;
@@ -164,6 +167,7 @@ void Performer::arpFlush (int64_t now)
     numArpSounding = 0;
     patternPos = 0;
     lastStep = INT64_MIN;
+    minStepPos = -1.0e300;
 }
 
 void Performer::flushAll (int64_t now)
@@ -336,7 +340,21 @@ int Performer::process (const MidiEvent* in, int numIn, int n, const Performance
     {
         wasHostPlaying = clock.hostPlaying;
         lastStep = INT64_MIN;
+        minStepPos = -1.0e300;
         if (! clock.hostPlaying) origin = clock.ppq; // free-run continues from here
+    }
+
+    // The step index is counted in steps of the rate. After a rate change the old index says nothing
+    // about the new grid: kept, a change to a slower rate left every step of the new grid "already
+    // played" until the position reached the old index again (silence with the keys still held).
+    // The keys, the pattern position and the notes that sound stay as they are; the next step is the
+    // next one of the new grid. A step of the new grid at the position of the last step that fired
+    // is not played again.
+    if ((int) perf.arp.rate != lastRate)
+    {
+        if (lastRate >= 0 && lastStep != INT64_MIN) minStepPos = lastStepPos + 1.0e-7;
+        if (lastRate >= 0) lastStep = INT64_MIN;
+        lastRate = (int) perf.arp.rate;
     }
 
     const double stepBeats = syncDivBeats (perf.arp.rate);
@@ -368,6 +386,8 @@ int Performer::process (const MidiEvent* in, int numIn, int n, const Performance
                             origin = clock.ppq + off * bps;
                             patternPos = 0;
                             lastStep = 0;
+                            lastStepPos = 0.0;
+                            minStepPos = -1.0e300;
                             reanchored = true; // the step grid moved: the caller's loop must start over
                             fireStep (t, stepSamples, perf.arp);
                         }
@@ -405,11 +425,12 @@ int Performer::process (const MidiEvent* in, int numIn, int n, const Performance
             {
                 const double t = stepTime (k);
                 if (t >= p1) break;
-                if (t < p0 - 1.0e-9 || k <= lastStep) continue;
+                if (t < p0 - 1.0e-9 || k <= lastStep || t <= minStepPos) continue;
                 const int off = std::min (std::max ((int) std::floor ((t - p0) / bps + 1.0e-6), 0), n - 1);
                 consumeInputUpTo (off);
                 if (reanchored) { reanchored = false; again = true; break; }
                 lastStep = k;
+                lastStepPos = t;
                 fireStep (now0 + off, stepSamples, perf.arp);
             }
         }

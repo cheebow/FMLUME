@@ -66,6 +66,9 @@ private:
     bool arpWasEnabled = false;
     int patternPos = 0;
     int64_t lastStep = INT64_MIN;
+    int lastRate = -1;            // the rate `lastStep` was counted with (-1: none yet)
+    double lastStepPos = 0.0;     // grid position (beats) of the last step that fired
+    double minStepPos = -1.0e300; // after a rate change: steps at or before this position have been played
     double origin = 0.0;          // free-run: ppq at which step 0 fires
     bool arpIdle = true;
     bool wasHostPlaying = false;

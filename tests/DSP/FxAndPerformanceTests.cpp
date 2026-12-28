@@ -603,6 +603,250 @@ FM_TEST ("dsp", "Review: a first key in free-run arp never double-triggers or si
         }
 }
 
+namespace
+{
+// One run of the arpeggiator with keys held while the rate changes (M9-Bugfix-1).
+struct ArpRateRun
+{
+    struct Change { int block; int rate; };
+    bool hostPlaying = true;
+    int blockSize = 512;
+    double startPpq = 64.0;
+    int keyBlock = 0, keyOffset = 0;
+    std::vector<int> keys { 60, 64, 67 };
+    int startRate = 12;
+    std::vector<Change> changes;
+    int totalBlocks = 0;
+    int releaseBlock = -1;              // all keys up at the start of this block (< 0: never)
+    ArpMode mode = ArpMode::Up;
+    float gate = 0.5f;
+
+    std::vector<std::pair<int64_t, int>> ons; // (sample, pitch)
+    int64_t keyTime = 0, lastChangeTime = 0, releaseTime = -1;
+    int maxSounding = 0, soundingAtEnd = 0;
+
+    void run()
+    {
+        const double sr = 48000.0, bps = 120.0 / 60.0 / sr;
+        PerformanceState perf;
+        perf.arp.rate = (uint8_t) startRate;
+        perf.arp.gate = gate;
+        perf.arp.mode = mode;
+        Performer p;
+        p.prepare (sr);
+        MidiEvent out[512];
+        double ppq = startPpq;
+        int64_t t = 0;
+        int sounding[128] {};
+        for (int b = 0; b < totalBlocks; ++b)
+        {
+            for (const auto& c : changes)
+                if (c.block == b) { perf.arp.rate = (uint8_t) c.rate; lastChangeTime = t; }
+            std::vector<MidiEvent> in;
+            if (b == keyBlock)
+            {
+                for (int k : keys) in.push_back (at (noteOn (k, 100), keyOffset));
+                keyTime = t + keyOffset;
+            }
+            if (b == releaseBlock)
+            {
+                for (int k : keys) in.push_back (at (noteOff (k), 0));
+                releaseTime = t;
+            }
+            Performer::Clock clock { ppq, bps, hostPlaying, hostPlaying && b == 0, false };
+            const int n = p.process (in.empty() ? nullptr : in.data(), (int) in.size(), blockSize, perf, true, clock, out, 512);
+            for (int i = 0; i < n; ++i)
+            {
+                if (out[i].type == MidiEvent::NoteOn)
+                {
+                    ons.push_back ({ t + out[i].offset, out[i].data1 });
+                    ++sounding[out[i].data1];
+                }
+                else if (out[i].type == MidiEvent::NoteOff && sounding[out[i].data1] > 0) --sounding[out[i].data1];
+                int total = 0;
+                for (int s : sounding) total += s;
+                maxSounding = std::max (maxSounding, total);
+            }
+            t += blockSize;
+            ppq += blockSize * bps;
+        }
+        for (int s : sounding) soundingAtEnd += s;
+    }
+};
+
+int64_t stepSamplesOf (int rate) { return (int64_t) std::llround (syncDivBeats (rate) * 24000.0); } // 120 bpm, 48 kHz
+
+// New notes keep coming after the last rate change, on the grid of the new rate.
+bool arpContinuesOnNewRate (const ArpRateRun& r, int oldRate, int newRate, int64_t endTime)
+{
+    const int64_t step = stepSamplesOf (newRate), oldStep = stepSamplesOf (oldRate);
+    std::vector<std::pair<int64_t, int>> after;
+    int64_t lastBefore = -1;
+    for (const auto& o : r.ons)
+    {
+        if (o.first >= r.lastChangeTime) after.push_back (o);
+        else lastBefore = o.first;
+    }
+    bool ok = true;
+    // enough new notes for the time that was left
+    ok = ok && (int64_t) after.size() >= (endTime - r.lastChangeTime) / step - 1 && after.size() >= 4;
+    if (after.empty()) return false;
+    // no hole: the next note is the next step of the new grid (at most one new step after the change;
+    // the last note before the change was at most one old step before it)
+    ok = ok && after[0].first - r.lastChangeTime <= step + 2;
+    if (lastBefore >= 0) ok = ok && after[0].first - lastBefore <= step + oldStep + 2 && after[0].first - lastBefore >= 2;
+    // the grid of the new rate: counted from 0 with the host, from the first key in free-run
+    const int64_t gridOrigin = r.hostPlaying ? -(int64_t) std::llround (r.startPpq * 24000.0) : r.keyTime;
+    for (size_t i = 0; i < after.size(); ++i)
+    {
+        const int64_t phase = (((after[i].first - gridOrigin) % step) + step) % step;
+        ok = ok && (phase <= 2 || phase >= step - 2);
+        if (i > 0) ok = ok && std::llabs ((after[i].first - after[i - 1].first) - step) <= 2; // no doubled, no missing step
+    }
+    // the pattern goes on through the held keys (Up: every key, in turn)
+    if (r.mode == ArpMode::Up && r.keys.size() > 1)
+        for (size_t i = 1; i < after.size(); ++i) ok = ok && after[i].second != after[i - 1].second;
+    return ok;
+}
+} // namespace
+
+FM_TEST ("dsp", "M9-Bugfix-1: the arpeggiator keeps playing held keys when the rate changes")
+{
+    // 0 = 1/1, 3 = 1/2, 6 = 1/4, 9 = 1/8, 10 = 1/8., 12 = 1/16, 14 = 1/16T, 15 = 1/32
+    const int rates[] = { 6, 9, 12, 3, 10, 14, 15 };
+    int failed = 0, cases = 0;
+    for (bool host : { true, false })
+        for (int block : { 32, 333, 512, 1024 })
+            for (int from : rates)
+                for (int to : rates)
+                {
+                    if (from == to) continue;
+                    for (double changeAtSeconds : { 2.0, 2.31, 3.07 }) // on a step, and in the middle of steps
+                        for (size_t numKeys : { (size_t) 1, (size_t) 3, (size_t) 4 })
+                        {
+                            ArpRateRun r;
+                            r.hostPlaying = host;
+                            r.blockSize = block;
+                            r.keyBlock = host ? 0 : 3;
+                            r.keyOffset = host ? 0 : 17;
+                            r.keys = std::vector<int> ({ 60, 64, 67, 71 });
+                            r.keys.resize (numKeys);
+                            r.startRate = from;
+                            const int changeBlock = (int) (changeAtSeconds * 48000.0 / block);
+                            r.changes = { { changeBlock, to } };
+                            const int64_t end = (int64_t) (changeAtSeconds * 48000.0) + 12 * stepSamplesOf (to);
+                            r.totalBlocks = (int) (end / block);
+                            r.run();
+                            ++cases;
+                            if (! arpContinuesOnNewRate (r, from, to, (int64_t) r.totalBlocks * block) || r.maxSounding > 2) ++failed;
+                        }
+                }
+    CHECK (cases == 2 * 4 * 7 * 6 * 3 * 3);
+    CHECK (failed == 0);
+    if (failed != 0) std::printf ("    arp rate change: %d of %d cases failed\n", failed, cases);
+}
+
+FM_TEST ("dsp", "M9-Bugfix-1: quick rate changes, a part of the keys released, all keys released")
+{
+    for (bool host : { true, false })
+        for (int block : { 64, 512 })
+        {
+            // Several changes a few blocks apart (a drag across the choices), ending on a slower rate.
+            ArpRateRun r;
+            r.hostPlaying = host;
+            r.blockSize = block;
+            r.keyBlock = host ? 0 : 2;
+            r.startRate = 12;
+            const int b0 = 96000 / block;
+            r.changes = { { b0, 9 }, { b0 + 3, 6 }, { b0 + 5, 9 }, { b0 + 6, 12 }, { b0 + 9, 15 }, { b0 + 11, 6 } };
+            r.totalBlocks = b0 + 11 + (int) (10 * stepSamplesOf (6) / block);
+            r.releaseBlock = r.totalBlocks - (int) (3 * stepSamplesOf (6) / block);
+            r.totalBlocks += 8;
+            r.run();
+            CHECK (arpContinuesOnNewRate (r, 15, 6, r.releaseTime));
+            CHECK (r.maxSounding <= 2);
+            CHECK (r.soundingAtEnd == 0);                       // nothing hangs after all keys are up
+            CHECK (r.ons.back().first < r.releaseTime);         // and no new note starts
+        }
+
+    // A key added and a key released after the change: the pattern follows the keys, at the new rate.
+    const double sr = 48000.0, bps = 120.0 / 60.0 / sr;
+    PerformanceState perf;
+    perf.arp.rate = 12;
+    perf.arp.gate = 0.5f;
+    Performer p;
+    p.prepare (sr);
+    MidiEvent out[256];
+    double ppq = 8.0;
+    int64_t t = 0;
+    std::vector<std::pair<int64_t, int>> ons;
+    for (int b = 0; b < 1500; ++b)
+    {
+        std::vector<MidiEvent> in;
+        if (b == 0) { in.push_back (noteOn (60)); in.push_back (noteOn (64)); in.push_back (noteOn (67)); }
+        if (b == 300) perf.arp.rate = 6;                      // 1/16 -> 1/4 at sample 76800
+        if (b == 500) in.push_back (noteOn (72));
+        if (b == 700) { perf.arp.mode = ArpMode::Down; perf.arp.gate = 0.9f; } // other settings change: the steps go on
+        if (b == 900) in.push_back (noteOff (60));
+        Performer::Clock clock { ppq, bps, true, b == 0, false };
+        const int n = p.process (in.empty() ? nullptr : in.data(), (int) in.size(), 256, perf, true, clock, out, 256);
+        for (int i = 0; i < n; ++i) if (out[i].type == MidiEvent::NoteOn) ons.push_back ({ t + out[i].offset, out[i].data1 });
+        t += 256;
+        ppq += 256 * bps;
+    }
+    int after = 0, c72 = 0, c60Late = 0;
+    for (const auto& o : ons)
+    {
+        if (o.first >= 76800) { ++after; CHECK (o.first % 24000 <= 2 || o.first % 24000 >= 23998); }
+        if (o.second == 72) ++c72;
+        if (o.second == 60 && o.first > 900 * 256 + 24000) ++c60Late;
+    }
+    CHECK (after >= 12);
+    CHECK (c72 >= 2);
+    CHECK (c60Late == 0);
+}
+
+FM_TEST ("dsp", "M9-Bugfix-1: through the engine, new notes sound after the arpeggiator rate changes")
+{
+    // A short percussive sound: each arpeggiator step is a separate burst, so that a release tail
+    // cannot be taken for a note. After the change to 1/4 every quarter must have a new attack.
+    const double sr = 48000.0;
+    PatchData d = shortBlip();
+    d.sound.engine.operators[0].env.s = 0.0f;
+    d.sound.engine.operators[0].env.d = 0.05f;
+    d.perf.arp.rate = 12;
+    d.perf.arp.gate = 0.5f;
+    for (bool playing : { true, false })
+    {
+        SynthEngine eng;
+        eng.prepare (sr, 256);
+        CHECK (eng.setPatch (d));
+        HostParams h;
+        h.arpEnabled = true;
+        std::vector<float> l (256), r (256), all;
+        TransportInfo tr;
+        tr.valid = true;
+        tr.playing = playing;
+        tr.bpm = 120.0;
+        PatchData slow = d;
+        slow.perf.arp.rate = 6;
+        for (int b = 0; b < 1700; ++b)
+        {
+            tr.ppq = 16.0 + b * 256 * (120.0 / 60.0 / sr);
+            MidiEvent keys[] = { noteOn (60), noteOn (64), noteOn (67) };
+            if (b == 400) CHECK (eng.setPatch (slow));          // 1/16 -> 1/4 while the chord is held
+            eng.process (l.data(), r.data(), 256, keys, b == 0 ? 3 : 0, h, tr);
+            all.insert (all.end(), l.begin(), l.end());
+        }
+        // From 1 s after the change on: every window of one quarter (24000 samples) holds a burst.
+        int silentWindows = 0, windows = 0;
+        for (size_t from = 400 * 256 + 48000; from + 24000 <= all.size(); from += 24000, ++windows)
+            if (peak (all, from, from + 24000) < 0.05f) ++silentWindows;
+        CHECK (windows >= 10);
+        CHECK (silentWindows == 0);
+    }
+}
+
 FM_TEST ("dsp", "Review: enabling Drive at an odd block size does not mute the synth")
 {
     const double sr = 48000.0;
