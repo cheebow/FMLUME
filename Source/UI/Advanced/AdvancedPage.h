@@ -86,7 +86,7 @@ private:
     ModelKnob* shownKnob (int code);
     kit::ModRoutePopupLauncher popup;
     kit::ModJumpHighlight jump;
-    bool popupEditing = false; // inside an Amount edit of the open list: its rows are not rebuilt now
+    bool popupEditing = false; // inside an edit made from the open list (Amount, On / Off, polarity, remove): its rows are not rebuilt now
     Ctx& ctx;
     OperatorsTab operators;
     ModulationTab modulation;

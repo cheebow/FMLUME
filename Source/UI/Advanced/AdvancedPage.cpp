@@ -518,11 +518,17 @@ kit::ModRoutePopup::Callbacks AdvancedPage::routeCallbacks (Belongs belongs, boo
     // dropped if that slot no longer belongs to this knob / this source.
     const auto change = [this, belongs] (int route, const std::function<void (ModSlot&)>& fn) {
         if (route < 0 || route >= kNumModRoutes) return;
-        ctx.edit ([&] (Preset& p) {
-            auto& m = p.data.sound.matrix[(size_t) route];
-            if (! modui::routeIsEmpty (m) && belongs (m)) fn (m);
-        });
-        if (ctx.refreshAll) ctx.refreshAll();
+        // On / Off, polarity and remove come from a button of a row. The rows are not rebuilt while that button is still
+        // in its click (that would delete the row the click returns into); they are read again right after (0.2.1)
+        {
+            const juce::ScopedValueSetter<bool> busy (popupEditing, true);
+            ctx.edit ([&] (Preset& p) {
+                auto& m = p.data.sound.matrix[(size_t) route];
+                if (! modui::routeIsEmpty (m) && belongs (m)) fn (m);
+            });
+            if (ctx.refreshAll) ctx.refreshAll();
+        }
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<AdvancedPage> (this)] { if (safe != nullptr) safe->popup.refresh(); });
     };
     // the rows are read again after the edit has returned, never while a row's slider is still in its callback
     const auto amount = [this, belongs] (int route, float depth, bool finished) {
