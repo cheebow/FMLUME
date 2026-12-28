@@ -806,6 +806,54 @@ FM_TEST ("dsp", "M9-Bugfix-1: quick rate changes, a part of the keys released, a
     CHECK (c60Late == 0);
 }
 
+FM_TEST ("dsp", "M9-Bugfix-2: a rate change just before, at and just after a step boundary plays every step once")
+{
+    // Sample 96000 (4 beats after the keys) is the head of a step of the old and of the new grid. The rate changes
+    // within a few samples of it (block size 1, so the change lands on the exact sample).
+    int cases = 0, wrongCount = 0, offGrid = 0, orderBroken = 0, overlap = 0;
+    for (const bool host : { false, true })
+        for (const int from : { 6, 9, 12, 15 })
+            for (const int to : { 6, 9, 12, 15 })
+            {
+                if (from == to) continue;
+                for (const int delta : { -64, -2, -1, 0, 1, 2, 3, 64 })
+                {
+                    const int64_t step = stepSamplesOf (to);
+                    ArpRateRun r;
+                    r.hostPlaying = host;
+                    r.blockSize = 1;
+                    r.startRate = from;
+                    r.changes = { { 96000 + delta, to } };
+                    r.totalBlocks = (int) (96000 + 6 * step - 8);
+                    r.run();
+                    ++cases;
+
+                    int after = 0;
+                    bool grid = true, order = true;
+                    for (size_t i = 0; i < r.ons.size(); ++i)
+                    {
+                        if (i > 0)
+                        {
+                            const int previous = r.ons[i - 1].second;
+                            order = order && r.ons[i].second == (previous == 60 ? 64 : (previous == 64 ? 67 : 60));
+                        }
+                        if (r.ons[i].first < 96000 - 2) continue;
+                        grid = grid && std::llabs (r.ons[i].first - (96000 + after * step)) <= 2;
+                        ++after;
+                    }
+                    wrongCount += after == 6 ? 0 : 1;
+                    offGrid += grid ? 0 : 1;
+                    orderBroken += order ? 0 : 1;
+                    overlap += r.maxSounding <= 2 ? 0 : 1;
+                }
+            }
+    CHECK (cases == 2 * 12 * 8);
+    CHECK (wrongCount == 0);
+    CHECK (offGrid == 0);
+    CHECK (orderBroken == 0);
+    CHECK (overlap == 0);
+}
+
 FM_TEST ("dsp", "M9-Bugfix-1: through the engine, new notes sound after the arpeggiator rate changes")
 {
     // A short percussive sound: each arpeggiator step is a separate burst, so that a release tail
