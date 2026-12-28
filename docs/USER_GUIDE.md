@@ -1,7 +1,7 @@
 # FMLUME ユーザーガイド
 
 FMLUME（エフエムリューム）は、FM 音源の音を、オペレーターやアルゴリズムを知らなくても作れるようにした macOS 用のシンセサイザーです。6 オペレーターの FM 音源に、マクロ、Variations（音色の候補づくり）、モジュレーション（16 ルートの Mod Matrix）、エフェクト、トランスゲート、アルペジエーターを備えています。
-このガイドは v0.2.0 に対応しています。0.2.0 で広がったモジュレーションの使い方は 16 章にまとめています。
+このガイドは v0.2.1 に対応しています。0.2.0 で広がったモジュレーションの使い方は 16 章にまとめています。
 
 ## 1. 動作環境
 
@@ -12,7 +12,7 @@ FMLUME（エフエムリューム）は、FM 音源の音を、オペレータ�
 | 形式 | Audio Unit（Logic Pro など）、VST3（Cubase など）、Standalone アプリ |
 | 入出力 | MIDI 入力、ステレオ出力（音声入力なし） |
 | サンプルレート | 44.1〜192 kHz（自動テストで確認） |
-| 動作を確認した DAW | Cubase（VST3）。Logic Pro（Audio Unit）は、0.2.0 ではまだ確認できていません（以前の開発中の版で確認）。そのほかの DAW は未確認 |
+| 動作を確認した DAW | Cubase（VST3）。Logic Pro（Audio Unit）は、0.2.1 ではまだ確認できていません（以前の開発中の版で確認）。そのほかの DAW は未確認 |
 
 Cubase は Audio Unit に対応していないため、Cubase では VST3 を使います。
 ライセンスは GNU AGPL v3.0 です。
@@ -91,7 +91,7 @@ OUT スライダーだけは、ダブルクリックで 0 dB に戻ります（�
 
 上部のバーの**ロゴか製品名をクリック**すると、About の画面が出ます（Esc、画面の外のクリック、Close で閉じます）。
 
-- **版とビルドの種類**: `Version 0.2.0` と、正式版（Release）、試用版（Trial build）、開発版（Dev build）の別。試用版と開発版には、ビルドを特定する記号も出ます。
+- **版とビルドの種類**: `Version 0.2.1` と、正式版（Release）、試用版（Trial build）、開発版（Dev build）の別。試用版と開発版には、ビルドを特定する記号も出ます。
 - **動作中の形式**（VST3 / AU / Standalone）、Mac の種類（arm64 / x86_64）、macOS の版。
 - ライセンス、著作権、使っているライブラリー、**Product Site**（製品サイト）と **User Guide**（このガイド）へのリンク。
 - **Copy Version Info**: 上の情報をクリップボードにコピーします（不具合の報告に貼れます）。
@@ -106,7 +106,7 @@ OUT スライダーだけは、ダブルクリックで 0 dB に戻ります（�
 
 ![About の画面。版、動作中の形式と Mac の種類、ライセンス、リンク、Check for Updates と Copy Version Info](../site/assets/guide/about.jpg)
 
-確認の結果は、ボタンの下に 1 行で出ます（最新なら `You have the latest version (0.2.0).`、新しい版があれば `Version … is available. You have 0.2.0.`、つながらないときは `Could not check for updates. …`）。押すまでは `Updates are checked only when you press the button.` と出ています。
+確認の結果は、ボタンの下に 1 行で出ます（最新なら `You have the latest version (0.2.1).`、新しい版があれば `Version … is available. You have 0.2.1.`、つながらないときは `Could not check for updates. …`）。押すまでは `Updates are checked only when you press the button.` と出ています。
 
 ## 5. Simple 表示
 
