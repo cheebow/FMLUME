@@ -17,7 +17,7 @@ macOS 用 AU（AUv2）/ VST3 / Standalone の6オペレーター FM/PM シンセ
 
 [最新のリリース](https://github.com/cheebow/FMLUME/releases/latest) からインストーラー（`.pkg`）をダウンロードして開き、画面の案内に沿って進めてください。VST3、Audio Unit、スタンドアロンアプリの中から、入れたいものを選べます。
 
-最新版は **0.2.0**（2026-12-15。モジュレーションを大きく広げたアップデート。変更点は [リリースノート](https://github.com/cheebow/FMLUME/releases/tag/v0.2.0)）。前の版の上からそのままインストールできます。0.1.x で保存したプロジェクトとプリセットは、そのまま同じ音で開けます。
+最新版は **0.2.1**（2026-12-29。不具合の修正のアップデート: アルペジエーターの Rate を変えたときの発音、Key sync がオフのときの波形の表示、ルートの一覧のボタン、インストーラーの安全。変更点は [リリースノート](https://github.com/cheebow/FMLUME/releases/tag/v0.2.1)）。その前の 0.2.0（2026-12-15）は、モジュレーションを大きく広げたアップデートです。前の版の上からそのままインストールできます。0.1.x で保存したプロジェクトとプリセットは、そのまま同じ音で開けます。
 
 - macOS 12 以降
 - Apple Silicon と Intel の両方のコードを含みます（Universal）。Intel 向けのコードは Apple Silicon の Mac の Rosetta 2 でテストしましたが、Intel Mac の実機ではまだ試せていません
@@ -27,18 +27,18 @@ macOS 用 AU（AUv2）/ VST3 / Standalone の6オペレーター FM/PM シンセ
 
 | ファイル | 内容 |
 |---|---|
-| `FMLUME-0.2.0-macOS.pkg` | インストーラー（Developer ID で署名し、Apple の公証を受けています） |
-| `FMLUME-0.2.0-source-with-dependencies.tar.gz` | 依存するソフトウェアを含むソース一式 |
-| `FMLUME-0.2.0-LICENSES.txt` | ライセンスと、第三者のソフトウェアの表記とライセンスの全文（インストーラーに表示されるものと同じ） |
-| `FMLUME-0.2.0-SHA256SUMS.txt` | 上の 3 つのファイルの SHA-256 |
+| `FMLUME-0.2.1-macOS.pkg` | インストーラー（Developer ID で署名し、Apple の公証を受けています） |
+| `FMLUME-0.2.1-source-with-dependencies.tar.gz` | 依存するソフトウェアを含むソース一式 |
+| `FMLUME-0.2.1-LICENSES.txt` | ライセンスと、第三者のソフトウェアの表記とライセンスの全文（インストーラーに表示されるものと同じ） |
+| `FMLUME-0.2.1-SHA256SUMS.txt` | 上の 3 つのファイルの SHA-256 |
 
-ダウンロードしたファイルが元のままであることは、`FMLUME-0.2.0-SHA256SUMS.txt` を同じフォルダーに置いて、ターミナルで確かめられます（ダウンロードしていないファイルは飛ばします）。
+ダウンロードしたファイルが元のままであることは、`FMLUME-0.2.1-SHA256SUMS.txt` を同じフォルダーに置いて、ターミナルで確かめられます（ダウンロードしていないファイルは飛ばします）。
 
 ```sh
-shasum -a 256 --ignore-missing -c FMLUME-0.2.0-SHA256SUMS.txt
+shasum -a 256 --ignore-missing -c FMLUME-0.2.1-SHA256SUMS.txt
 ```
 
-**確認した範囲**: 0.2.0 は、自動検証（製品のテスト、pluginval の strictness 10、PluginLab、auval。製品のテストと pluginval は、Apple Silicon と、Rosetta 2 で動かした Intel 向けのコードの両方）と、署名・公証したインストーラーをインストールした後の確認（インストールされたファイルの照合、Audio Unit の auval と pluginval の strictness 10）で確かめました。DAW では、Cubase で動作を確認しました。Logic Pro と Intel Mac の実機では、まだ試せていません。
+**確認した範囲**: 0.2.1 は、自動検証（製品のテスト、pluginval の strictness 10、PluginLab、auval。製品のテストと pluginval は、Apple Silicon と、Rosetta 2 で動かした Intel 向けのコードの両方）と、署名・公証したインストーラーをインストールした後の確認（インストールされたファイルの照合、Audio Unit の auval と pluginval の strictness 10）で確かめました。DAW では、Cubase で画面の表示を確認しました（0.2.0 のプロジェクトの読み込み、再生中の Rate の変更、Key sync の表示）。Logic Pro と Intel Mac の実機では、まだ試せていません。
 
 音と画面は [紹介ページ](https://cheebow.info/AudioPlugins/fmlume/)、使い方とアンインストールの手順は [ユーザーガイド](docs/USER_GUIDE.md) にあります。
 
@@ -169,6 +169,6 @@ scripts/validate.sh         # auval と pluginval（直前にビルドしたプ�
 
 FMLUME は [GNU Affero General Public License v3.0](LICENSE) で公開しています。使っているソフトウェアは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめてあります。
 
-0.2.0 のインストーラーに対応するソースコードは、このリポジトリーのタグ `v0.2.0` のコミットです。0.2.0 のリリースのページには、依存するソフトウェアを含むソース一式（`FMLUME-0.2.0-source-with-dependencies.tar.gz`）と、ライセンスと第三者のソフトウェアの表記・ライセンスの全文（`FMLUME-0.2.0-LICENSES.txt`。インストーラーに表示されるものと同じ）も置いています。JUCE に含まれる第三者のソフトウェアの一覧は [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)、そのライセンスの全文は [`licenses/ADDITIONAL_THIRD_PARTY_NOTICES.txt`](licenses/ADDITIONAL_THIRD_PARTY_NOTICES.txt) にあります。
+0.2.1 のインストーラーに対応するソースコードは、このリポジトリーのタグ `v0.2.1` のコミットです。0.2.1 のリリースのページには、依存するソフトウェアを含むソース一式（`FMLUME-0.2.1-source-with-dependencies.tar.gz`）と、ライセンスと第三者のソフトウェアの表記・ライセンスの全文（`FMLUME-0.2.1-LICENSES.txt`。インストーラーに表示されるものと同じ）も置いています。JUCE に含まれる第三者のソフトウェアの一覧は [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)、そのライセンスの全文は [`licenses/ADDITIONAL_THIRD_PARTY_NOTICES.txt`](licenses/ADDITIONAL_THIRD_PARTY_NOTICES.txt) にあります。
 
 JUCE 9 は AGPLv3 と商用ライセンスのデュアルライセンスです（`external/JUCE/LICENSE.md`）。FMLUME は AGPLv3 の条件で JUCE を使っており、その条件（対応するソースコードの提供）はこのリポジトリの公開で満たします。ソースを公開せずに配布・販売する場合は、JUCE の商用ライセンスが必要になり得ます（https://juce.com/legal/juce-9-licence/）。
