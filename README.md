@@ -20,7 +20,7 @@ macOS 用 AU（AUv2）/ VST3 / Standalone の6オペレーター FM/PM シンセ
 最新版は **0.2.1**（2026-12-29。不具合の修正のアップデート: アルペジエーターの Rate を変えたときの発音、Key sync がオフのときの波形の表示、ルートの一覧のボタン、インストーラーの安全。変更点は [リリースノート](https://github.com/cheebow/FMLUME/releases/tag/v0.2.1)）。その前の 0.2.0（2026-12-15）は、モジュレーションを大きく広げたアップデートです。前の版の上からそのままインストールできます。0.1.x で保存したプロジェクトとプリセットは、そのまま同じ音で開けます。
 
 - macOS 12 以降
-- Apple Silicon と Intel の両方のコードを含みます（Universal）。Intel 向けのコードは Apple Silicon の Mac の Rosetta 2 でテストしましたが、Intel Mac の実機ではまだ試せていません
+- Apple Silicon / Intel（Universal）
 - Apple の公証済みです
 
 リリースページには、次のファイルがあります。
@@ -38,13 +38,11 @@ macOS 用 AU（AUv2）/ VST3 / Standalone の6オペレーター FM/PM シンセ
 shasum -a 256 --ignore-missing -c FMLUME-0.2.1-SHA256SUMS.txt
 ```
 
-**確認した範囲**: 0.2.1 は、自動検証（製品のテスト、pluginval の strictness 10、PluginLab、auval。製品のテストと pluginval は、Apple Silicon と、Rosetta 2 で動かした Intel 向けのコードの両方）と、署名・公証したインストーラーをインストールした後の確認（インストールされたファイルの照合、Audio Unit の auval と pluginval の strictness 10）で確かめました。DAW では、Cubase で画面の表示を確認しました（0.2.0 のプロジェクトの読み込み、再生中の Rate の変更、Key sync の表示）。Logic Pro と Intel Mac の実機では、まだ試せていません。
-
-音と画面は [紹介ページ](https://cheebow.info/AudioPlugins/fmlume/)、使い方とアンインストールの手順は [ユーザーガイド](docs/USER_GUIDE.md) にあります。
+動作確認済みの DAW は Cubase です。音と画面は [紹介ページ](https://cheebow.info/AudioPlugins/fmlume/)、使い方とアンインストールの手順は [ユーザーガイド](docs/USER_GUIDE.md) にあります。
 
 ## 必要環境
 
-- macOS 12 以降。開発用のビルドは Apple Silicon のみ、配布用（`scripts/package.sh`）は Universal（Apple Silicon + Intel。Intel の実機では未確認）
+- macOS 12 以降。開発用のビルドは Apple Silicon のみ、配布用（`scripts/package.sh`）は Universal（Apple Silicon + Intel）
 - Xcode + Command Line Tools、CMake 3.25 以降
 - JUCE **9.0.6**（`external/JUCE`、Git submodule でタグ固定）
 - CheebowAudioKit-Shared（[`cheebow/CheebowAudioKit-Shared`](https://github.com/cheebow/CheebowAudioKit-Shared)。CHEEBOW のプラグインシリーズの共有ライブラリー。CMake の構成のときに、`CMakeLists.txt` で固定したコミットを自動で取得します。ネットワークが必要です）

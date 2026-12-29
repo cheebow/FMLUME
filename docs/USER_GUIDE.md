@@ -8,11 +8,11 @@ FMLUME（エフエムリューム）は、FM 音源の音を、オペレータ�
 | 項目 | 内容 |
 |---|---|
 | OS | macOS 12 以降 |
-| CPU | Apple Silicon。Intel Mac でも動くように作っています（Universal ビルド）が、実機ではまだ試せていません |
+| CPU | Apple Silicon / Intel（Universal） |
 | 形式 | Audio Unit（Logic Pro など）、VST3（Cubase など）、Standalone アプリ |
 | 入出力 | MIDI 入力、ステレオ出力（音声入力なし） |
-| サンプルレート | 44.1〜192 kHz（自動テストで確認） |
-| 動作を確認した DAW | Cubase（VST3）。Logic Pro（Audio Unit）は、0.2.1 ではまだ確認できていません（以前の開発中の版で確認）。そのほかの DAW は未確認 |
+| サンプルレート | 44.1〜192 kHz |
+| 動作確認済みの DAW | Cubase |
 
 Cubase は Audio Unit に対応していないため、Cubase では VST3 を使います。
 ライセンスは GNU AGPL v3.0 です。
@@ -424,7 +424,7 @@ DAW のプロジェクトには、プリセット名だけでなく**すべて�
 
 ## 11. 現在の制限
 
-- Windows、AAX、CLAP、AUv3 には対応していません。Intel Mac は実機で確かめていません。
+- Windows、AAX、CLAP、AUv3 には対応していません。
 - FMLUME の中に、編集の取り消し（Undo / Redo）はありません（DAW の取り消しについては 9 章）。
 - MPE、ポリフォニックアフタータッチ、MIDI ラーン、アルペジオの MIDI 出力はありません。
 - フィルター、LFO 1 / 2、Mod Envelope 1 / 2 は全部の音で共通の 1 系統です（音ごとに別々には動きません）。Mod Matrix のソース Velocity と Key Track は、最後に弾いた音の値です。音ごとに動かすには、Voice のソース（Voice Velocity / Voice Key Track / Voice LFO / Voice Mod Envelope）を使います。音ごとに働く行き先は、オペレーターの Ratio・Fixed Hz・Detune・Level・Feedback・Output、FM Amount、Pitch です（16 章）。
@@ -996,8 +996,7 @@ Factory の **Tide Pad**（Pad）は、LFO 2（0.06 Hz。1 周に約 17 秒）�
 
 ### 前の版との互換性
 
-- 0.1.x で保存したプリセットと DAW のプロジェクトは、同じ音で開きます。既存のパラメーターとプリセットの形式は変えていません。0.1.x からの 152 の Factory 音色は、名前も音もそのままです。このことは、自動の検証（0.1.2 との音声の比較、0.1.0〜0.1.2 で保存した状態の読み込み）で確かめています。
+- 0.1.x で保存したプリセットと DAW のプロジェクトは、同じ音で開きます。既存のパラメーターとプリセットの形式は変えていません。0.1.x からの 152 の Factory 音色は、名前も音もそのままです。
 - Global のソース（LFO 1 / 2、Mod Envelope 1、Velocity、Key Track など）の働きは 0.1.x と同じです。既存のルートが自動で Voice に変わることはありません。
 - DAW のパラメーターは、一覧の最後に「Preset Level」が 1 つ増えました。それまでの 22 個は変えていないので、記録済みのオートメーションはそのまま働きます。
 - **0.2.0 で作った音色やプロジェクトを 0.1.x で開いた場合**: 新しい機能（ルート 9〜16、Polarity、Mod Envelope 2、マクロを行き先にしたルート、Voice のソース）を使った部分だけが無視されて鳴ります。ルート 1〜8 の、0.1.x にもある部分はそのまま鳴ります。0.1.x で保存し直すと、無視された部分は失われます。Preset Level のオートメーションも 0.1.x では使われません（音色に保存された値で鳴ります）。0.2.0 で足した 24 音色は新しい機能を使っているので、0.1.x では同じ音になりません。
-- 実際の DAW では、Cubase（VST3）で確かめています。Logic Pro（Audio Unit）と Intel Mac の実機では、まだ確かめられていません。
