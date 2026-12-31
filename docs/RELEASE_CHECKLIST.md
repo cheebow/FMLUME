@@ -1,39 +1,36 @@
-# リリース前チェックリスト
+# FMLUME: リリース前のチェックリスト
 
-配布用のインストーラーを出す前に確認する項目。POLYBRISK と同じ流れ（`docs/DECISIONS.md` D-049, D-050）。
+次の版を出すときに使う。検証の種類と承認は [`AGENTS.md`](../AGENTS.md)。保守者は `scripts/kit.sh prepare run FMLUME` で、1〜2 の自動の項目をまとめて行う。前の版の結果は [`DECISIONS.md`](DECISIONS.md) にある。
 
-## 1. コードとテスト
-- [ ] `cmake --build build --config Release` が通る（開発用「FMLUME Dev」）
-- [ ] `ctest --test-dir build -C Release` が全件合格
-- [ ] `scripts/validate.sh` が合格（auval、pluginval 厳格度 10、VST3 と AU）
-- [ ] `fmlume-presetgen Resources/Presets --check` が問題 0 件（全マクロの可聴性、音量）
+## 1. コードとテスト（自動）
+
+- [ ] 全テストが arm64 と x86_64（Rosetta 2）で合格（`ctest`。`FMLUMETests`・`FMLUMEPluginTests`）
+- [ ] pluginval 強さ 10（VST3・AU）
+- [ ] `fmlume-presetgen Resources/Presets --check` が問題 0 件（マクロの可聴性、音量）
 - [ ] `fmlume-uisnap --check-keys` が問題 0 件（ホストのキー操作を奪わない）
-- [ ] Intel 向けコード: テスト一式を x86_64 でビルドし、Rosetta 上で全件合格
-- [ ] `python3 scripts/build_guide.py --check`（`docs/USER_GUIDE.md` の書き方と画像。Web 版の使い方のページは、シリーズの公式サイトで作り直して公開する）
+- [ ] `python3 scripts/build_guide.py --check`（ユーザーガイドの書き方と画像）
+- [ ] 音の指紋（`tests/Golden/sound_fingerprints.json`）を記録し直したなら、理由が `DECISIONS.md` にある
+- [ ] 公開版との比較: パラメーター、状態、プリセット、音（意図した違いは、理由が `DECISIONS.md` にある）
 
-## 2. 実機確認（自動化できないもの）
-- [ ] DAW での認識・発音・オートメーション・プロジェクトの保存と再読込・書き出し（`docs/TEST_PLAN.md` の HOST-01。Cubase / Logic Pro ほか）
-- [ ] DAW 上でスペースキーや Cmd+S などのキー操作がホストに届く
-- [ ] 画面の実操作（エンベロープのドラッグ、FX の並べ替え、ゲートのステップ、ブラウザーの Delete / Import / Export）
-- [ ] ファクトリー音色の試聴（音量の飛び出し、ノイズ、マクロの効き方）
+## 2. 識別子と版
 
-## 3. 識別子とバージョン（配布後は変更しない）
-- [ ] 名前 `FMLUME`、Bundle ID `info.cheebow.fmlume`、AU `aumu Fmlu Chbw`
-- [ ] `CMakeLists.txt` の `project(FMLUME VERSION x.y.z)` が出したいバージョン
-- [ ] プリセット形式（`schemaVersion`）とホストパラメーター ID を、前回の配布から壊していない（`docs/COMPATIBILITY.md` §5）
-- [ ] 音の指紋（`tests/Golden/sound_fingerprints.json`）を記録し直した場合は、理由が DECISIONS にある
+- [ ] 識別子が公開版と同じ: Bundle ID `info.cheebow.fmlume`、AU `aumu Fmlu Chbw`
+- [ ] `CMakeLists.txt` の `project(FMLUME VERSION x.y.z)` が、出す版
+- [ ] ホストパラメーターの ID とプリセットの形式を、公開版から壊していない（[`COMPATIBILITY.md`](COMPATIBILITY.md) §5）
 
-## 4. インストーラー
-- [ ] `SIGN_APP` / `SIGN_PKG` / `NOTARY_PROFILE` を指定して `scripts/package.sh` を実行（署名と公証。Developer ID を使い Apple へ送信するので、実行は本人の判断で）
-- [ ] 3 つの部品が Universal（arm64 + x86_64）、最低 macOS 12.0、`DEV` の印なし
+## 3. 配布物（署名・公証は、利用者の承認の後）
+
+`SIGN_APP`・`SIGN_PKG`・`NOTARY_PROFILE` を環境変数で渡して `scripts/package.sh` を実行すると、Universal のビルド、署名、公証、チケットの添付まで行う（値を文書やログに書かない）。省くと、署名なしの手元用になる。
+
+- [ ] 3 つの部品が Universal、`DEV` の印なし、入れ先が `/Library/Audio/Plug-Ins/VST3`・`/Library/Audio/Plug-Ins/Components`・`/Applications`
 - [ ] `spctl --assess --type install -vv <pkg>` が「Notarized Developer ID」
-- [ ] インストール先: `/Library/Audio/Plug-Ins/VST3`、`/Library/Audio/Plug-Ins/Components`、`/Applications`
-- [ ] インストールした製品版で `auval -v aumu Fmlu Chbw` と pluginval が合格
-- [ ] 開発環境のない別の Mac でインストールして起動
+- [ ] インストーラーの中身が、ほかのファイルを消さない（実行せずに展開して確かめる）
+- [ ] 利用者がインストールした製品版で `auval -v aumu Fmlu Chbw` が合格
+- [ ] DAW での最小限の確認（既存のプロジェクトを開く、発音、保存と再読み込み）。利用者が持っている DAW だけ
 
-## 5. 公開
-- [x] リポジトリの公開（AGPL-3.0 の「対応するソースコードの提供」を満たす。2026-11-24）
-- [ ] GitHub Releases にインストーラーと SHA-256 を掲載
-- [ ] 製品ページ（`site/`）と README にダウンロードの案内
-- [x] GitHub Pages で `site/`（製品紹介と使い方 `guide.html`）を公開（`.github/workflows/pages.yml`。2026-11-24）
-- [ ] ロゴの文字をアウトライン化（現在はシステムフォント依存）
+## 4. 公開（利用者の承認の後）
+
+- [ ] 配布物の外部バックアップ
+- [ ] タグと GitHub Release（インストーラー、SHA-256）
+- [ ] 公開した場所から取り直して、SHA-256 を照合
+- [ ] README・ユーザーガイド・公式サイトの版の表記

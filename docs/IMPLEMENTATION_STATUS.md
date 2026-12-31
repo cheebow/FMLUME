@@ -204,5 +204,5 @@ Kit の段階 6E-2。SDK を 0.1.0 → 0.5.0（コミット `3a488a7`、Core の
 1. **HOST-01 の残り**（人手、任意）: Logic Pro（AU）と REAPER。Cubase は確認済み。
 2. 製品ページからのダウンロード案内（GitHub Releases を作るときに）。
 3. ロゴの文字のアウトライン化（現在はシステムフォント依存）。
-4. Phase 8（`docs/RELEASE_CHECKLIST.md`）: バージョン番号とプラグイン ID の最終確認、署名・公証、別の Mac でのインストール確認、リポジトリの公開、GitHub Releases。配布方針は AGPL-3.0 で決定済み（D-049）。
+4. 次の版のリリース: `docs/RELEASE_CHECKLIST.md`。
 5. 任意: 数値スクリーニングに残る 29 音色の指摘（主にカテゴリ内の音量差）、Variations の方向づけの調整。
