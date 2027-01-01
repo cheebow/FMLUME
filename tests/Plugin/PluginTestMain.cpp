@@ -1,21 +1,26 @@
 // Runner of the plug-in level tests (processor + JUCE). Same mini framework as FMLUMETests.
 //   FMLUMEPluginTests [group or part of a test name]
-// The runner points HOME at a new temporary folder (under FMLUME_TEST_TEMP_DIR if set), so the user
+// The runner points HOME (on Windows: APPDATA) at a new temporary folder (under FMLUME_TEST_TEMP_DIR if set), so the user
 // preset folder the processor uses is never the real one.
 #include "TestFramework.h"
+#include "TestOs.h"
 #include <juce_events/juce_events.h>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <unistd.h>
 #include <new>
+#include <set>
+#include <string>
 
 namespace fmtest
 {
 std::atomic<int> g_allocations { 0 };
 thread_local bool g_trackAllocations = false;
 }
+#if defined (_WIN32) // the Kit replaces operator new there (AllocationWatch.cpp)
+bool fmtest::heapWatchSeesMalloc() { return cheebow::audio::test::AllocationWatch::seesDirectHeapCalls(); }
+#else
 void* operator new (std::size_t n)
 {
     if (fmtest::g_trackAllocations) fmtest::g_allocations.fetch_add (1);
@@ -43,21 +48,28 @@ bool fmtest::heapWatchSeesMalloc()
     }
     return seen >= 5; // malloc, realloc, free, calloc, free
 }
+#endif
 
 int main (int argc, char** argv)
 {
+    const char* filter = argc > 1 ? argv[1] : nullptr;
+    if (filter != nullptr && std::strcmp (filter, "--list-groups") == 0) // for scripts that run every group by itself
+    {
+        std::set<std::string> groups;
+        for (auto& t : fmtest::registry()) if (std::strcmp (t.group, "uidialogs") != 0) groups.insert (t.group); // (the "uikit" group starts those)
+        for (auto& g : groups) std::printf ("%s\n", g.c_str());
+        return 0;
+    }
     // The processor uses the user preset folder under HOME. The tests never touch the real one:
-    // HOME is pointed at a new temporary folder before anything else happens.
+    // HOME (on Windows: APPDATA) is pointed at a new temporary folder before anything else happens.
     const char* base = std::getenv ("FMLUME_TEST_TEMP_DIR");
     const std::filesystem::path home = (base != nullptr && base[0] != 0 ? std::filesystem::path (base) : std::filesystem::temp_directory_path())
-                                       / ("fmlume-plugin-tests-home-" + std::to_string ((long) ::getpid()));
+                                       / ("fmlume-plugin-tests-home-" + std::to_string (fmtest::os::processId()));
     std::filesystem::create_directories (home);
-    ::setenv ("HOME", home.c_str(), 1);
-    ::setenv ("CFFIXED_USER_HOME", home.c_str(), 1);
+    fmtest::os::useHome (home);
     struct RemoveHome { std::filesystem::path p; ~RemoveHome() { std::error_code ec; std::filesystem::remove_all (p, ec); } } removeHome { home };
 
     juce::ScopedJuceInitialiser_GUI gui;
-    const char* filter = argc > 1 ? argv[1] : nullptr;
     // The dialog tests open windows on the desktop (AppKit threads): they run only in a child process that the
     // "uikit" test starts (tests/Plugin/UiKitTests.cpp), never next to the heap watch of the realtime tests.
     const bool dialogChild = filter != nullptr && std::strcmp (filter, "--ui-dialogs-child") == 0;

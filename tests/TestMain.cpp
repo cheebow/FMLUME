@@ -1,8 +1,12 @@
 #include "TestFramework.h"
+#include "TestOs.h"
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <set>
+#include <string>
+#include <vector>
 
 // ---- allocation tracking for real-time safety tests ---------------------------------------
 namespace fmtest
@@ -10,6 +14,9 @@ namespace fmtest
 std::atomic<int> g_allocations { 0 };
 thread_local bool g_trackAllocations = false;
 }
+#if defined (_WIN32) // the Kit replaces operator new there (AllocationWatch.cpp)
+bool fmtest::heapWatchSeesMalloc() { return cheebow::audio::test::AllocationWatch::seesDirectHeapCalls(); }
+#else
 void* operator new (std::size_t n)
 {
     if (fmtest::g_trackAllocations) fmtest::g_allocations.fetch_add (1);
@@ -38,10 +45,26 @@ bool fmtest::heapWatchSeesMalloc()
     }
     return seen >= 5; // malloc, realloc, free, calloc, free
 }
+#endif
+
+int presetWriterChild (const std::vector<std::string>& arguments); // Integration/PresetPathTests.cpp
 
 int main (int argc, char** argv)
 {
+    if (argc > 1 && std::strcmp (argv[1], "--preset-writer") == 0)
+    {
+        auto arguments = fmtest::os::commandLineArguments (argc, argv);
+        arguments.erase (arguments.begin());
+        return presetWriterChild (arguments);
+    }
     const char* filter = argc > 1 ? argv[1] : nullptr;
+    if (filter != nullptr && std::strcmp (filter, "--list-groups") == 0) // for scripts that run every group by itself
+    {
+        std::set<std::string> groups;
+        for (auto& t : fmtest::registry()) groups.insert (t.group);
+        for (auto& g : groups) std::printf ("%s\n", g.c_str());
+        return 0;
+    }
     int run = 0;
     for (auto& t : fmtest::registry())
     {

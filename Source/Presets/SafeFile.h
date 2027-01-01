@@ -92,7 +92,7 @@ public:
 
 private:
     std::unique_ptr<kit::FolderLock> lock;
-    std::uint64_t device = 0, inode = 0;
+    std::uint64_t device = 0, inode = 0, identityHigh = 0;
 };
 
 // Do both names exist and lead to one file (e.g. "a.FMLUME" and "a.fmlume" on a disk that ignores case)?

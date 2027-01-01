@@ -2,7 +2,9 @@
 // things that are new (the last check before a confirmed replacement, the new-file fallback only under
 // the lock). Everything happens in a temporary folder of its own.
 #include "TestFramework.h"
+#include "TestOs.h"
 #include "Core/Templates.h"
+#include "Core/Utf8Path.h"
 #include "Presets/PresetManager.h"
 #include "Presets/PresetSerializer.h"
 #include "Presets/SafeFile.h"
@@ -11,20 +13,16 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
-#include <csignal>
 #include <cstdlib>
-#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <sstream>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
 #include <thread>
-#include <unistd.h>
 
 using namespace fmlume;
+using fmtest::os::OldVersionHolder;
+using fmtest::os::oldVersionCouldLockNow;
 namespace fs = std::filesystem;
 
 namespace
@@ -44,7 +42,7 @@ struct TempDir
         fs::permissions (path, fs::perms::owner_all, fs::perm_options::add, ec);
         fs::remove_all (path, ec);
     }
-    std::string file (const std::string& name) const { return path + "/" + name; }
+    std::string file (const std::string& name) const { return path + kPathSeparator + name; }
     std::string path;
 };
 
@@ -65,60 +63,6 @@ int temporaries (const std::string& dir)
     int n = 0;
     for (auto& e : fs::directory_iterator (dir)) n += e.path().extension() == ".tmp" ? 1 : 0;
     return n;
-}
-
-// FMLUME 0.1.0 / 0.1.1 lock the folder exactly like this (Source/Presets/SafeFile.cpp of 0.1.1):
-// open "<folder>/.lock" (O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644) and flock it exclusively.
-// A child process does it, so that the old program's lock is held by another process.
-struct OldVersionHolder
-{
-    explicit OldVersionHolder (const std::string& folder)
-    {
-        int ready[2], release[2];
-        if (::pipe (ready) != 0 || ::pipe (release) != 0) return;
-        const std::string lockPath = folder + "/.lock";
-        pid = ::fork();
-        if (pid == 0)
-        {
-            ::close (ready[0]);
-            ::close (release[1]);
-            const int h = ::open (lockPath.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644);
-            const char ok = (h >= 0 && ::flock (h, LOCK_EX) == 0) ? 1 : 0;
-            (void) ::write (ready[1], &ok, 1);
-            char c;
-            (void) ::read (release[0], &c, 1); // until the parent closes its end
-            ::_exit (0);
-        }
-        ::close (ready[1]);
-        ::close (release[0]);
-        releaseFd = release[1];
-        char ok = 0;
-        held = pid > 0 && ::read (ready[0], &ok, 1) == 1 && ok == 1;
-        ::close (ready[0]);
-    }
-    ~OldVersionHolder()
-    {
-        if (releaseFd >= 0) ::close (releaseFd);
-        int status = 0;
-        if (pid > 0) ::waitpid (pid, &status, 0);
-    }
-    pid_t pid = -1;
-    int releaseFd = -1;
-    bool held = false;
-};
-
-// Can another process (an old FMLUME) take the lock right now, without waiting?
-bool oldVersionCouldLockNow (const std::string& folder)
-{
-    const std::string lockPath = folder + "/.lock";
-    const pid_t pid = ::fork();
-    if (pid == 0)
-    {
-        const int h = ::open (lockPath.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644);
-        ::_exit (h >= 0 && ::flock (h, LOCK_EX | LOCK_NB) == 0 ? 0 : 1);
-    }
-    int status = 0;
-    return pid > 0 && ::waitpid (pid, &status, 0) == pid && WIFEXITED (status) && WEXITSTATUS (status) == 0;
 }
 } // namespace
 
@@ -155,17 +99,21 @@ FM_TEST ("files", "Kit: the messages are those of FMLUME 0.1.1, word for word")
     // the temporary file cannot be created (a folder that cannot be written to)
     const std::string closed = t.file ("closed");
     fs::create_directories (closed);
-    fs::permissions (closed, fs::perms::owner_read | fs::perms::owner_exec);
-    const auto noTemp = files::writeFile (closed + "/b.txt", "x", files::PublishMode::over);
-    CHECK (noTemp.message == "the file could not be created in " + closed);
+    {
+        const fmtest::os::ClosedFolder denied (closed);
+        const auto noTemp = files::writeFile (closed + "/b.txt", "x", files::PublishMode::over);
+        CHECK (noTemp.message == "the file could not be created in " + closed);
+        CHECK (! fs::exists (closed + "/b.txt"));
+    }
     spit (t.file ("c.txt"), "c");
-    fs::permissions (closed, fs::perms::owner_all);
     spit (closed + "/d.txt", "d");
-    fs::permissions (closed, fs::perms::owner_read | fs::perms::owner_exec);
-    const auto noDelete = files::removeIfUnchanged (closed + "/d.txt", files::FileStamp::of (closed + "/d.txt"));
-    CHECK (noDelete.status == files::Status::failed);
-    CHECK (noDelete.message == "the file could not be deleted: " + closed + "/d.txt");
-    fs::permissions (closed, fs::perms::owner_all);
+    {
+        const fmtest::os::ClosedFolder denied (closed);
+        const auto noDelete = files::removeIfUnchanged (closed + "/d.txt", files::FileStamp::of (closed + "/d.txt"));
+        CHECK (noDelete.status == files::Status::failed);
+        CHECK (noDelete.message == "the file could not be deleted: " + closed + "/d.txt");
+        CHECK (slurp (closed + "/d.txt") == "d");
+    }
 
     const auto agreed = files::FileStamp::of (t.file ("c.txt"));
     spit (t.file ("c.txt"), "changed by another program");
@@ -186,11 +134,11 @@ FM_TEST ("files", "Kit: the messages are those of FMLUME 0.1.1, word for word")
         { ENOTSUP, "The folder is on a disk without file locks, so it cannot be changed safely; nothing was changed" },
         { EOPNOTSUPP, "The folder is on a disk without file locks, so it cannot be changed safely; nothing was changed" },
         { ENOLCK, "the system has no file lock to spare at the moment; nothing was changed. Please try again" },
-        { EIO, "The folder could not be locked (error " + std::to_string (EIO) + "); nothing was changed" },
+        { EIO, "The folder could not be locked (error " + std::to_string (fmtest::os::nativeError (EIO)) + "); nothing was changed" },
     };
     for (const auto& [error, expected] : lockErrors)
     {
-        faults.lockError = error;
+        faults.lockError = fmtest::os::nativeError (error);
         files::FolderLock failing (t.path, "The folder");
         CHECK (! failing.held);
         CHECK (failing.reason == expected);
@@ -207,7 +155,7 @@ FM_TEST ("files", "Kit: the messages are those of FMLUME 0.1.1, word for word")
     // ".lock" is a symbolic link: never followed, as in 0.1.1 (Kit: Stage::lockFile)
     const std::string linked = t.file ("linked");
     fs::create_directories (linked);
-    fs::create_symlink (t.file ("c.txt"), linked + "/.lock");
+    if (fmtest::os::makeSymlink (t.file ("c.txt"), linked + "/.lock"))
     {
         files::FolderLock failing (linked, "The preset folder");
         CHECK (! failing.held);
@@ -375,13 +323,11 @@ FM_TEST ("files", "Export of a new file on a disk without exclusive rename or li
 
     // another FMLUME (0.1.0 / 0.1.1 take the same ".lock") holds the folder: nothing is written
     {
-        const int handle = ::open (t.file (".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-        CHECK (handle >= 0);
-        CHECK (::flock (handle, LOCK_EX | LOCK_NB) == 0);
+        const OldVersionHolder old (t.path);
+        CHECK (old.held);
         CHECK (! PresetManager::exportAsNew (t.file ("busy.fmlume"), makeCategoryPreset (Category::Keys), &err));
         CHECK (err == "The folder " + t.path + " is in use by another FMLUME; nothing was changed. Please try again");
         CHECK (! fs::exists (t.file ("busy.fmlume")));
-        ::close (handle);
     }
     CHECK (temporaries (t.path) == 0);
 

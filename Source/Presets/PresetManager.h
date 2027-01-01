@@ -23,7 +23,7 @@ struct PresetEntry
 class PresetManager
 {
 public:
-    static std::string defaultUserDirectory(); // ~/Library/Application Support/FMLUME/Presets
+    static std::string defaultUserDirectory(); // ~/Library/Application Support/FMLUME/Presets; Windows: %APPDATA%\CHEEBOW\FMLUME\Presets
 
     void setUserDirectory (const std::string& dir); // creates it on demand when saving
     const std::string& getUserDirectory() const { return userDir; }

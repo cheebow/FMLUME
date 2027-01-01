@@ -16,6 +16,12 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_XCODE_GENERATE_SCHEME OFF)
 
+if(MSVC)
+    # The sources are UTF-8 without a BOM: without this MSVC reads them in the system's code page (932 on a Japanese
+    # Windows). Also for JUCE and CheebowAudioKit-Shared, which are added below.
+    add_compile_options(/utf-8)
+endif()
+
 option(FMLUME_BUILD_PLUGIN "Build the AU/VST3 plug-in (requires external/JUCE)" ON)
 option(FMLUME_BUILD_TESTS  "Build unit tests and tools" ON)
 option(FMLUME_COPY_PLUGIN  "Development builds only: copy the plug-ins to ~/Library/Audio/Plug-Ins after the build (the default is OFF)" OFF)
@@ -51,10 +57,10 @@ option(FMLUME_BUILD_UI_SNAPSHOT "Build the off-screen editor snapshot tool (deve
 # Distribution (-DFMLUME_DISTRIBUTION_BUILD=ON, scripts/package.sh): no local override (also not one left in
 # the cache), no disconnected FetchContent, the release identity and no auto-copy; after fetching, the
 # source must be the pinned SDK commit with nothing changed, added or missing (SDK-MANIFEST.json).
-# 0.15.0: not yet published (series modulation M4). Until it is, pass -DFMLUME_KIT_SDK_REPOSITORY=file://<a local copy>.
-set(FMLUME_KIT_SDK_VERSION "0.15.0")
-set(FMLUME_KIT_SDK_COMMIT "4e4811b3c50721e2fd7278d29d77809f69d303a1")
-set(FMLUME_KIT_SOURCE_COMMIT "0b906c0959a6af18363b1a586d1b90f6423b0fef")
+# 0.18.0: the file layer for Windows (SafeFile, FolderLock; since 0.17.0), and an About and update check that know Windows (D-097).
+set(FMLUME_KIT_SDK_VERSION "0.18.0")
+set(FMLUME_KIT_SDK_COMMIT "4addbaed33e6206f3584ee6d977cac66530a5f57")
+set(FMLUME_KIT_SOURCE_COMMIT "1a3c16af4ba7d5b632411fc843ff1104c89ba0c4")
 # The public repository was renamed from CheebowAudioKit-SDK to CheebowAudioKit-Shared (2026-12-07); the old URL
 # redirects, history, tags and commit SHAs are the same. The name inside SDK-MANIFEST.json ("CheebowAudioKit-SDK",
 # checked below) identifies the manifest and was not renamed.
@@ -145,13 +151,25 @@ file(GLOB_RECURSE FMLUME_CORE_SOURCES CONFIGURE_DEPENDS
     Source/Exploration/*.cpp Source/Exploration/*.h
     Source/Presets/*.cpp Source/Presets/*.h)
 add_library(FMLUMECore STATIC ${FMLUME_CORE_SOURCES})
+if(MSVC)
+    # __VA_OPT__ (C++20) needs MSVC's conforming preprocessor
+    set_source_files_properties(Source/Core/Templates.cpp PROPERTIES COMPILE_OPTIONS /Zc:preprocessor)
+endif()
 target_include_directories(FMLUMECore PUBLIC Source)
 target_compile_definitions(FMLUMECore PUBLIC FMLUME_VERSION_STRING="${PROJECT_VERSION}")
-target_compile_options(FMLUMECore PRIVATE -Wall -Wextra -Wno-unused-parameter)
-if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
-    target_compile_options(FMLUMECore PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
+# MSVC does not take the options of GCC / Clang (its Release build is /O2; nothing that changes floating point is set)
+if(MSVC)
+    target_compile_options(FMLUMECore PRIVATE /W4 /wd4100)
+else()
+    target_compile_options(FMLUMECore PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+        target_compile_options(FMLUMECore PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
+    endif()
 endif()
 target_link_libraries(FMLUMECore PUBLIC CheebowAudioKit::core)
+if(WIN32)
+    target_link_libraries(FMLUMECore PUBLIC shell32 ole32 uuid) # where %APPDATA% is (Presets/PresetManager.cpp)
+endif()
 
 # The same library with the file-writing test hooks (Presets/SafeFileFaults.h, and the Kit's SafeFile
 # compiled with CHEEBOW_AUDIO_FILE_FAULTS=1). Only the test programs link it; the plug-in, fmlume-qa and
@@ -164,14 +182,28 @@ if(FMLUME_BUILD_TESTS)
     target_include_directories(FMLUMECoreFaults PUBLIC Source
         "${cheebowaudiokit_SOURCE_DIR}/core/include" "${cheebowaudiokit_SOURCE_DIR}/testing/core/include")
     target_compile_definitions(FMLUMECoreFaults PUBLIC FMLUME_VERSION_STRING="${PROJECT_VERSION}" FMLUME_FILE_FAULTS=1 CHEEBOW_AUDIO_FILE_FAULTS=1)
-    target_compile_options(FMLUMECoreFaults PRIVATE -Wall -Wextra -Wno-unused-parameter)
-    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
-        target_compile_options(FMLUMECoreFaults PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
+    if(MSVC)
+        target_compile_options(FMLUMECoreFaults PRIVATE /W4 /wd4100)
+    else()
+        target_compile_options(FMLUMECoreFaults PRIVATE -Wall -Wextra -Wno-unused-parameter)
+        if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+            target_compile_options(FMLUMECoreFaults PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
+        endif()
+    endif()
+    if(WIN32)
+        target_link_libraries(FMLUMECoreFaults PUBLIC shell32 ole32 uuid)
     endif()
 endif()
 
 if(FMLUME_BUILD_TESTS)
     enable_testing()
+    # What the tests need from the operating system (locks, permissions, links, the message loop): one file per system
+    # (tests/TestOs.h). On Windows the heap watch is CheebowAudioKit's (macOS: malloc_logger, tests/TestFramework.h).
+    if(WIN32)
+        set(FMLUME_TEST_OS_SOURCES "${CMAKE_SOURCE_DIR}/tests/TestOsWindows.cpp" "${cheebowaudiokit_SOURCE_DIR}/testing/core/src/AllocationWatch.cpp")
+    else()
+        set(FMLUME_TEST_OS_SOURCES "${CMAKE_SOURCE_DIR}/tests/TestOsPosix.cpp")
+    endif()
 endif()
 
 # ---------------------------------------------------------------- Plug-in
@@ -259,7 +291,7 @@ if(FMLUME_BUILD_PLUGIN)
         target_sources(fmlume-qa PRIVATE tools/QaDump/main.cpp ${FMLUME_PLUGIN_SOURCES})
         juce_add_console_app(FMLUMEPluginTests PRODUCT_NAME "FMLUMEPluginTests")
         file(GLOB FMLUME_PLUGIN_TEST_SOURCES CONFIGURE_DEPENDS tests/Plugin/*.cpp tests/Plugin/*.h)
-        target_sources(FMLUMEPluginTests PRIVATE ${FMLUME_PLUGIN_TEST_SOURCES} ${FMLUME_PLUGIN_SOURCES})
+        target_sources(FMLUMEPluginTests PRIVATE ${FMLUME_PLUGIN_TEST_SOURCES} ${FMLUME_TEST_OS_SOURCES} ${FMLUME_PLUGIN_SOURCES})
         target_include_directories(FMLUMEPluginTests PRIVATE tests)
         foreach(tool fmlume-qa FMLUMEPluginTests)
             target_compile_definitions(${tool} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=0
@@ -270,11 +302,23 @@ if(FMLUME_BUILD_PLUGIN)
             PUBLIC juce::juce_recommended_config_flags)
         target_link_libraries(FMLUMEPluginTests PRIVATE FMLUMECoreFaults FMLUMEFactoryData CheebowAudioKit::juce_ui fmlume_build_info CheebowAudioKit::juce_parameters CheebowAudioKit::juce_host juce::juce_audio_utils
             PUBLIC juce::juce_recommended_config_flags)
+        if(MSVC)
+            # The main thread has a stack of 1 MB on Windows (8 MB on macOS), and MSVC gives every variable of a function
+            # a place of its own. The test programs only: nothing changes for the plug-in.
+            target_link_options(FMLUMEPluginTests PRIVATE /STACK:8388608)
+            target_link_options(fmlume-qa PRIVATE /STACK:8388608)
+        endif()
         add_test(NAME fmlume_plugin COMMAND FMLUMEPluginTests)
         # The plug-in and fmlume-qa have no file-writing test hooks (Presets/SafeFileFaults.h); the test program does.
-        add_test(NAME fmlume_no_file_faults COMMAND "${CMAKE_SOURCE_DIR}/tests/no_file_faults.sh"
-            $<TARGET_FILE:FMLUMEPluginTests> $<TARGET_FILE:FMLUME_VST3> $<TARGET_FILE:FMLUME_AU> $<TARGET_FILE:FMLUME_Standalone>
-            $<TARGET_FILE:fmlume-qa>)
+        if(WIN32)
+            # No AU here, and no shell: the same check as a CMake script. The format that is built and verified is VST3 (D-097).
+            add_test(NAME fmlume_no_file_faults COMMAND "${CMAKE_COMMAND}" "-DFAULTY=$<TARGET_FILE:FMLUMEPluginTests>"
+                "-DBINARIES=$<TARGET_FILE:FMLUME_VST3>|$<TARGET_FILE:fmlume-qa>" -P "${CMAKE_SOURCE_DIR}/tests/no_file_faults.cmake")
+        else()
+            add_test(NAME fmlume_no_file_faults COMMAND "${CMAKE_SOURCE_DIR}/tests/no_file_faults.sh"
+                $<TARGET_FILE:FMLUMEPluginTests> $<TARGET_FILE:FMLUME_VST3> $<TARGET_FILE:FMLUME_AU> $<TARGET_FILE:FMLUME_Standalone>
+                $<TARGET_FILE:fmlume-qa>)
+        endif()
     endif()
 endif()
 

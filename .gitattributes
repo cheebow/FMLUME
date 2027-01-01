@@ -1,0 +1,9 @@
+# LF everywhere, also on Windows: the embedded presets, the schema and the files that tests compare have the same
+# bytes however the repository was checked out.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.m4a binary
+*.icns binary
+*.ico binary
+*.bin binary

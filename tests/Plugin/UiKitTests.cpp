@@ -4,9 +4,10 @@
 // The dialogs open real windows on the desktop; AppKit then keeps threads of its own running, which the heap watch
 // of the realtime tests would see. So they run in a child process (FMLUMEPluginTests --ui-dialogs-child).
 #include "TestFramework.h"
+#include "TestOs.h"
+#include "Core/Utf8Path.h"
 #include "Plugin/PluginEditor.h"
 #include <juce_events/juce_events.h>
-#include <CoreFoundation/CoreFoundation.h>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -14,7 +15,7 @@
 namespace
 {
 // the plug-in is built without modal loops (JUCE_MODAL_LOOPS_PERMITTED=0): run the main run loop directly
-void pump (int ms = 60) { CFRunLoopRunInMode (kCFRunLoopDefaultMode, ms / 1000.0, false); }
+void pump (int ms = 60) { fmtest::os::runMessageLoopFor (ms); }
 
 template <typename Condition>
 bool pumpUntil (Condition done, int ms = 3000)
@@ -224,7 +225,7 @@ FM_TEST ("uidialogs", "Save Preset: in the editor's theme; a new name is saved; 
     auto& ed = *e.editor;
     ed.setVisible (true);
     ed.addToDesktop (0);
-    const std::filesystem::path folder (e.processor.presetManager().getUserDirectory());
+    const std::filesystem::path folder = fmlume::pathFromUtf8 (e.processor.presetManager().getUserDirectory());
     ed.openSaveDialog();
     CHECK (ed.getDialogs().openCount() == 1);
     auto windows = ed.getDialogs().openWindows();
@@ -266,7 +267,7 @@ FM_TEST ("uidialogs", "Delete preset? belongs to the browser: in the editor's th
     ed.setVisible (true);
     ed.addToDesktop (0);
     CHECK (e.processor.savePreset ("Keep Me").isEmpty());
-    const std::filesystem::path file = std::filesystem::path (e.processor.presetManager().getUserDirectory()) / "Keep Me.fmlume";
+    const std::filesystem::path file = fmlume::pathFromUtf8 (e.processor.presetManager().getUserDirectory()) / "Keep Me.fmlume";
     CHECK (std::filesystem::is_regular_file (file));
     ed.getHeader().onBrowse();
     pump();

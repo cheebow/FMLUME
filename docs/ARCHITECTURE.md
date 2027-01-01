@@ -68,6 +68,8 @@ UI鍵盤 / 試聴 ──juce::AbstractFifo（ロックフリー）────�
 
 - 製品版と「FMLUME Dev」、Standalone とホストの中のすべてのインスタンスが、1 つのフォルダーを共有する。フォルダーを変える操作（保存、削除、Import、お気に入り）は、`files::FolderLock`（フォルダーの中の `.lock` への `flock`）を取り、**その中でフォルダーのいまの状態を見てから**書く。ロックが取れなければ、何も変えずに理由を返す。
 - 書き込みは `files::SafeFileWriter`（`Source/Presets/SafeFile.*`）: 同じフォルダーの自分だけの一時ファイル（`O_EXCL`）に書き、書き込み・`fsync`・クローズを確かめてから、1 回の操作で名前を与える。新規は何も置き換えない（`renamex_np` の `RENAME_EXCL`）。失敗しても既存のファイルはそのまま。
+- Windows では `%APPDATA%\CHEEBOW\FMLUME\Presets`。同じ経路を通り、ロック（`LockFileEx`）と名前の変更は Shared の Windows の実装が行う。読み取り専用のファイルと、ほかのソフトが共有せずに開いているファイルは、置き換えず・消さない。Windows で使えない名前（`CON` など）は、ファイルの名前だけを `_CON.fmlume` にする。
+- パスは、製品の中では UTF-8 の `std::string`。`std::filesystem::path` との変換は `Core/Utf8Path.*` だけで行う（Windows の `path(std::string)` は UTF-8 ではなくシステムの文字コードで読む。長いパスの `\\?\` もここで付ける）。
 - 上書きと削除は、ユーザーが確認した時点のファイル（`files::FileStamp`: デバイス、inode、サイズ、更新時刻）と、実行の時点のファイルを、ロックの中で照合する。違えば何もしない（`SaveOutcome::changed`）。一覧の項目は、読んだ時点の `FileStamp` を持つ。
 
 - オーディオスレッドは割当て・mutex・I/O・JSON・ログを行わない。テスト `Real-time safety` と `Five-minute stress` が `operator new` フックで検証している。

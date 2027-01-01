@@ -17,11 +17,13 @@ ui::kit::ProductInfo FmlumeAudioProcessorEditor::productInfo (juce::AudioProcess
     info.copyright = juce::String (juce::CharPointer_UTF8 ("\xc2\xa9")) + " 2026 CHEEBOW";
     info.productUrl = "https://cheebow.info/AudioPlugins/fmlume/";
     info.guideUrl = "https://cheebow.info/AudioPlugins/fmlume/guide.html";
-    // as in THIRD_PARTY_NOTICES.md
+    // as in THIRD_PARTY_NOTICES.md (Audio Unit is a format of macOS only)
     info.thirdParty = { { "JUCE 9", "AGPL-3.0" },
                         { "CheebowAudioKit-Shared", "AGPL-3.0+" },
-                        { "VST3 SDK (Steinberg)", "in JUCE" },
-                        { "Audio Unit SDK (Apple)", "in JUCE" } };
+                        { "VST3 SDK (Steinberg)", "in JUCE" } };
+   #if JUCE_MAC
+    info.thirdParty.push_back ({ "Audio Unit SDK (Apple)", "in JUCE" });
+   #endif
     return info;
 }
 

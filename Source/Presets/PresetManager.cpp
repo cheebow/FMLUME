@@ -1,17 +1,26 @@
 #include "Presets/PresetManager.h"
 #include "Core/Json.h"
+#include "Core/Utf8Path.h"
 #include "Presets/PresetSerializer.h"
 #include <cheebow/audio/SafeFile.h>
 #include <algorithm>
 #include <unordered_set>
 #include <atomic>
-#include <cerrno>
-#include <fcntl.h>
-#include <unistd.h>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#if defined (_WIN32)
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #include <windows.h>
+ #include <objbase.h>
+ #include <shlobj.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -53,7 +62,7 @@ bool readFile (const std::string& path, std::string& out, std::string* why = nul
 // Companion files are only left out of the list; they are never changed or removed.
 bool isAppleDoubleCompanion (const fs::path& path)
 {
-    const std::string name = path.filename().string();
+    const std::string name = utf8FromPath (path.filename());
     if (name.size() < 3 || name[0] != '.' || name[1] != '_') return false;
     std::error_code ec;
     if (! fs::is_regular_file (path, ec) || ec) return false;
@@ -68,8 +77,17 @@ std::vector<std::string> presetFilesIn (const std::string& dir)
 {
     std::vector<std::string> files;
     std::error_code ec;
-    for (fs::directory_iterator it (dir, ec), end; ! ec && it != end && files.size() < kMaxFilesPerScan; it.increment (ec))
-        if (it->path().extension() == ".fmlume" && ! isAppleDoubleCompanion (it->path())) files.push_back (it->path().string());
+    for (fs::directory_iterator it (pathFromUtf8 (dir), ec), end; ! ec && it != end && files.size() < kMaxFilesPerScan; it.increment (ec))
+    {
+        if (it->path().extension() != ".fmlume" || isAppleDoubleCompanion (it->path())) continue;
+       #if defined (_WIN32)
+        // spelled as userPathFor spells it (a path of the list and a path to be written are compared as text)
+        std::string name;
+        if (utf8FromPath (it->path().filename(), name)) files.push_back (dir + kPathSeparator + name); // else: a name that is not Unicode text
+       #else
+        files.push_back (it->path().string());
+       #endif
+    }
     std::sort (files.begin(), files.end());
     return files;
 }
@@ -101,11 +119,44 @@ PresetEntry entryFor (const Preset& p)
 }
 } // namespace
 
+#if defined (_WIN32)
+namespace
+{
+// %APPDATA% (roaming), as UTF-8. The environment variable is what the system sets for every program of the user; when
+// it is missing or not an absolute path the system is asked for the folder itself. Empty if neither is known.
+std::string roamingAppData()
+{
+    std::wstring value (32768, L'\0'); // the longest value there is
+    const DWORD length = ::GetEnvironmentVariableW (L"APPDATA", value.data(), (DWORD) value.size());
+    if (length > 0 && length < value.size())
+    {
+        value.resize (length);
+        const fs::path path (value);
+        std::string text;
+        if (path.is_absolute() && utf8FromPath (path, text)) return text;
+    }
+    PWSTR known = nullptr;
+    std::string text;
+    if (SUCCEEDED (::SHGetKnownFolderPath (FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, nullptr, &known)) && known != nullptr) utf8FromPath (fs::path (known), text);
+    ::CoTaskMemFree (known);
+    return text;
+}
+} // namespace
+
+std::string PresetManager::defaultUserDirectory()
+{
+    std::string folder = roamingAppData();
+    if (folder.empty()) return {}; // saving then says that there is no folder; nothing is written anywhere else
+    while (! folder.empty() && (folder.back() == '\\' || folder.back() == '/')) folder.pop_back();
+    return folder + "\\CHEEBOW\\FMLUME\\Presets";
+}
+#else
 std::string PresetManager::defaultUserDirectory()
 {
     const char* home = std::getenv ("HOME");
     return std::string (home != nullptr ? home : ".") + "/Library/Application Support/FMLUME/Presets";
 }
+#endif
 
 void PresetManager::setUserDirectory (const std::string& dir)
 {
@@ -144,7 +195,7 @@ void PresetManager::rescanUser (std::vector<std::string>* errors)
     loadFavourites(); // another instance may have changed them
     userEntries.clear();
     std::error_code ec;
-    if (! userDir.empty() && fs::is_directory (userDir, ec))
+    if (! userDir.empty() && fs::is_directory (pathFromUtf8 (userDir), ec))
     {
         // Ids in use. Files are scanned in name order, so which of two files with the same id keeps it is stable.
         std::unordered_set<std::string> ids;
@@ -169,13 +220,13 @@ void PresetManager::rescanUser (std::vector<std::string>* errors)
                 PresetEntry e = entryFor (p);
                 e.path = f;
                 e.stamp = stamp;
-                if (e.name.empty()) e.name = fs::path (f).stem().string();
+                if (e.name.empty()) e.name = fileStemOf (f);
                 // A file dropped into the folder by hand may carry the id of a factory preset or of
                 // another user file (an export, a Finder copy). Ids must be unique in the list, or
                 // that file would pose as the other preset: give it one derived from its file name.
                 const auto taken = [&ids] (const std::string& id) { return id.empty() || ids.count (id) > 0; };
-                if (taken (e.id)) e.id = "user-file." + fs::path (f).stem().string();
-                for (int n = 2; taken (e.id); ++n) e.id = "user-file." + fs::path (f).stem().string() + "." + std::to_string (n);
+                if (taken (e.id)) e.id = "user-file." + fileStemOf (f);
+                for (int n = 2; taken (e.id); ++n) e.id = "user-file." + fileStemOf (f) + "." + std::to_string (n);
                 ids.insert (e.id);
                 userEntries.push_back (std::move (e));
             }
@@ -274,7 +325,16 @@ std::string PresetManager::sanitiseFileName (const std::string& name)
     return s;
 }
 
-std::string PresetManager::userPathFor (const std::string& name) const { return userDir + "/" + sanitiseFileName (name) + ".fmlume"; }
+std::string PresetManager::userPathFor (const std::string& name) const
+{
+    std::string stem = sanitiseFileName (name);
+   #if defined (_WIN32)
+    // Names Windows keeps for devices (CON, NUL, COM1 ...): only the file is named differently, the preset keeps its name.
+    const auto usable = [] (const std::string& s) { return cheebow::audio::files::fileNameIsUsableOnWindows (s + ".fmlume"); };
+    if (! usable (stem)) stem = usable ("_" + stem) ? "_" + stem : std::string ("Untitled");
+   #endif
+    return userDir + kPathSeparator + stem + ".fmlume";
+}
 
 PresetManager::SaveTarget PresetManager::saveTarget (const std::string& name) const
 {
@@ -406,7 +466,7 @@ bool PresetManager::exportAsNew (const std::string& path, const Preset& preset, 
     // that is there is still never replaced. Without the lock nothing is written. Other disks take no lock.
     if (written.status == files::Status::unsupported)
     {
-        const auto folder = std::filesystem::path (path).parent_path().string();
+        const auto folder = utf8FromPath (pathFromUtf8 (path).parent_path());
         const files::FolderLock lock (folder, "The folder " + folder);
         if (! lock.held) { if (error) *error = lock.reason; return false; }
         written = files::writeFile (path, text, files::PublishMode::asNew);
@@ -428,7 +488,7 @@ bool PresetManager::importIntoUser (const std::string& path, Preset& out, std::s
     if (! importFrom (path, p, error, warnings)) return false;
     // The numbered name must lead to a different file: shorten the base so that the file name
     // (which is cut to kMaxFileNameBytes) still ends with the number.
-    std::string base = p.meta.displayName.empty() ? fs::path (path).stem().string() : p.meta.displayName;
+    std::string base = p.meta.displayName.empty() ? fileStemOf (path) : p.meta.displayName;
     if (base.size() > kMaxFileNameBytes - 8)
     {
         size_t cut = kMaxFileNameBytes - 8;
@@ -454,7 +514,7 @@ PresetManager::FavouritesRead PresetManager::readFavourites (std::set<std::strin
 {
     out.clear();
     if (userDir.empty()) return FavouritesRead::missing;
-    const std::string path = userDir + "/favorites.json";
+    const std::string path = userDir + kPathSeparator + "favorites.json";
     if (! files::FileStamp::of (path).exists) return FavouritesRead::missing;
     std::string text;
     Json j;
@@ -485,7 +545,7 @@ bool PresetManager::setFavourite (const std::string& id, bool on, std::string* e
     if (on) onDisk.insert (id); else onDisk.erase (id);
     Json j = Json::array();
     for (auto& f : onDisk) j.push (f);
-    const auto written = files::writeFile (userDir + "/favorites.json", j.dump (2), files::PublishMode::over);
+    const auto written = files::writeFile (userDir + kPathSeparator + "favorites.json", j.dump (2), files::PublishMode::over);
     if (! written.ok()) { if (error) *error = written.message; return false; }
     favourites = std::move (onDisk);
     return true;

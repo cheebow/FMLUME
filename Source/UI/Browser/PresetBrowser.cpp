@@ -69,7 +69,11 @@ PresetBrowser::PresetBrowser (Ctx& c) : ctx (c)
                              refresh (ctx.snapshot());
                          }, juce::MessageBoxIconType::WarningIcon);
     };
+   #if JUCE_WINDOWS
+    folder.setTooltip ("Open the user preset folder in File Explorer");
+   #else
     folder.setTooltip ("Open the user preset folder in Finder");
+   #endif
     folder.onClick = [this] { const juce::File d (ctx.proc.presetManager().getUserDirectory()); d.createDirectory(); d.revealToUser(); };
     rescan.setTooltip ("Re-read the user preset folder");
     rescan.onClick = [this] {

@@ -2,13 +2,13 @@
 // below pages with drop targets, no scrolling at the smallest window, adding routes by drop / menus, the knob menu,
 // the rings and the reasons a route does not work.
 #include "TestFramework.h"
+#include "TestOs.h"
 #include "Plugin/PluginEditor.h"
-#include <CoreFoundation/CoreFoundation.h>
 
 namespace
 {
 using namespace fmlume;
-void pump (int ms = 60) { CFRunLoopRunInMode (kCFRunLoopDefaultMode, ms / 1000.0, false); }
+void pump (int ms = 60) { fmtest::os::runMessageLoopFor (ms); }
 
 ui::ModelKnob* findKnob (juce::Component& root, int code)
 {

@@ -31,10 +31,16 @@ inline void report (bool ok, const char* expr, const char* file, int line, const
 //    allocator, whoever calls it (frees included). AddressSanitizer and ThreadSanitizer bring their
 //    own allocator and do not call it: there only operator new is seen. heapWatchSeesMalloc() tells
 //    which situation this is, and the "realtime" tests print it (never a silent pass).
+// On Windows both are CheebowAudioKit's AllocationWatch (cheebow/testing/AllocationWatch.h: operator new and delete,
+// and the heap functions in the import tables of the program and of the C runtime).
 // Neither sees locks, system calls or memory mapped directly.
 #if defined (__APPLE__)
  #include <pthread.h>
 extern "C" void (*malloc_logger) (uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t numHotFramesToSkip);
+#endif
+#if defined (_WIN32)
+ #include <cheebow/testing/AllocationWatch.h>
+ #include <memory>
 #endif
 #if defined (__has_feature)
  #if __has_feature (address_sanitizer) || __has_feature (thread_sanitizer)
@@ -58,6 +64,21 @@ inline void countHeapEvent (uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t
     if (g_watchedThread.load (std::memory_order_relaxed) == (uintptr_t) pthread_self()) g_heapEvents.fetch_add (1, std::memory_order_relaxed);
 }
 #endif
+#if defined (_WIN32)
+// The same interface as below, on the Kit's watch.
+struct AllocationScope
+{
+    AllocationScope() : watch (std::make_unique<cheebow::audio::test::AllocationWatch>()) {} // (made first, watching afterwards)
+    void stop() { if (! stopped) { stopped = true; total = cheebow::audio::test::AllocationWatch::count(); heap = direct(); watch.reset(); } }
+    ~AllocationScope() { stop(); }
+    int count() const { return stopped ? total : cheebow::audio::test::AllocationWatch::count(); }
+    int heapEvents() const { return stopped ? heap : direct(); }
+    static int direct() { const auto seen = cheebow::audio::test::AllocationWatch::breakdown(); return seen.crtImports + seen.win32Heap; }
+    std::unique_ptr<cheebow::audio::test::AllocationWatch> watch;
+    bool stopped = false;
+    int total = 0, heap = 0;
+};
+#else
 // Counts heap use on this thread while alive: operator new, and (where visible) every direct
 // malloc / calloc / realloc / free. Not nestable; one at a time.
 struct AllocationScope
@@ -92,6 +113,7 @@ struct AllocationScope
     void (*previous) (uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t) = nullptr;
    #endif
 };
+#endif
 // Does the watch see a malloc / free that does not go through operator new?
 bool heapWatchSeesMalloc();
 }

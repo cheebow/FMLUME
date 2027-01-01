@@ -359,7 +359,7 @@ voice[n] = (Σ_i carrierGain_i * output_i[n]) * normalization
 ### 12.1 形式と場所
 
 - 内部状態のCanonical Modelを単一のデータ構造にする。ファイルプリセットはUTF-8 JSON拡張子 `.fmlume`。**JSONを使うので解析/破損検出が容易**。
-- 工場プリセット: アプリケーションbundle内の読み取り専用リソース。ユーザープリセット: `~/Library/Application Support/FMLUME/Presets/`。
+- 工場プリセット: アプリケーションbundle内の読み取り専用リソース。ユーザープリセット: `~/Library/Application Support/FMLUME/Presets/`（Windows: `%APPDATA%\CHEEBOW\FMLUME\Presets\`）。
 - ファクトリーの `id` はUUIDまたは安定した名前空間IDで固定。ユーザーの保存先は独立して管理。
 - `schemaVersion: 2`, `pluginVersion`, `patchId`, `displayName`, `author`, `category`, `tags`, `description`, `createdAt`, `modifiedAt`, `favorite`（個人のお気に入りはユーザー設定でもよい）、`engine`, `macros[8]`, `matrix[8]`, `performance`, `fx`, `output`, `metadata` を定義。
 - `engine` は§4〜7のパラメーター、接続行列、波形、EG、フィルター等を**省略なし**で保存。

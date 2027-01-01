@@ -51,6 +51,17 @@ double parseDoubleC (const std::string& token)
 {
     return ::strtod_l (token.c_str(), nullptr, LC_C_LOCALE);
 }
+#elif defined(_WIN32)
+// As on macOS. The locale is the process-wide one of the C runtime, which the plug-in shares with its host.
+_locale_t cLocale()
+{
+    static const _locale_t locale = ::_create_locale (LC_ALL, "C"); // kept until the process ends
+    return locale;
+}
+double parseDoubleC (const std::string& token)
+{
+    return ::_strtod_l (token.c_str(), nullptr, cLocale());
+}
 #else
 // strtod honours the process locale: when it uses another separator the token is re-spelled for it.
 double parseDoubleC (std::string token)
@@ -361,6 +372,9 @@ void dumpValue (const Json& j, int indent, int level, std::string& out)
             // Written in the "C" locale, whatever the process locale is (a host may have set a comma-decimal one)
             if (j.number == std::floor (j.number) && std::fabs (j.number) < 1.0e15) ::snprintf_l (buf, sizeof (buf), LC_C_LOCALE, "%.0f", j.number);
             else ::snprintf_l (buf, sizeof (buf), LC_C_LOCALE, j.isFloat ? "%.9g" : "%.17g", j.number);
+           #elif defined(_WIN32)
+            if (j.number == std::floor (j.number) && std::fabs (j.number) < 1.0e15) ::_snprintf_s_l (buf, sizeof (buf), _TRUNCATE, "%.0f", cLocale(), j.number);
+            else ::_snprintf_s_l (buf, sizeof (buf), _TRUNCATE, j.isFloat ? "%.9g" : "%.17g", cLocale(), j.number);
            #else
             if (j.number == std::floor (j.number) && std::fabs (j.number) < 1.0e15) std::snprintf (buf, sizeof (buf), "%.0f", j.number);
             else std::snprintf (buf, sizeof (buf), j.isFloat ? "%.9g" : "%.17g", j.number);

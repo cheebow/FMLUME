@@ -2,11 +2,12 @@
 // host notification outside the model lock, state consistency, on-screen keys, typed parameter
 // values, export. No test pumps a message loop: everything must be complete when a call returns.
 #include "TestFramework.h"
+#include "TestOs.h"
+#include "Core/Utf8Path.h"
 #include "Plugin/PluginEditor.h"
 #include "Core/Templates.h"
 #include "Presets/PresetSerializer.h"
 #include "Presets/SafeFileFaults.h"
-#include <CoreFoundation/CoreFoundation.h>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -120,11 +121,11 @@ struct TempDir
     explicit TempDir (const char* tag)
     {
         const char* base = std::getenv ("FMLUME_TEST_TEMP_DIR");
-        path = ((base != nullptr && base[0] != 0 ? fs::path (base) : fs::temp_directory_path()) / (std::string ("fmlume-plugin-") + tag + "-" + makePatchId())).string();
-        fs::create_directories (path);
+        path = utf8FromPath ((base != nullptr && base[0] != 0 ? fs::path (base) : fs::temp_directory_path()) / (std::string ("fmlume-plugin-") + tag + "-" + makePatchId()));
+        fs::create_directories (pathFromUtf8 (path));
     }
-    ~TempDir() { files::fileFaults().reset(); std::error_code ec; fs::remove_all (path, ec); }
-    juce::File file (const juce::String& name) const { return juce::File (path).getChildFile (name); }
+    ~TempDir() { files::fileFaults().reset(); std::error_code ec; fs::remove_all (pathFromUtf8 (path), ec); }
+    juce::File file (const juce::String& name) const { return juce::File (juce::String::fromUTF8 (path.c_str())).getChildFile (name); }
     std::string path;
 };
 
@@ -925,7 +926,7 @@ FM_TEST ("uikit", "A disabled value control: double-click, Option-click and righ
     // editor's timer, so one short wait is not always enough on a busy machine (a CI run saw no disabled mapping row): the
     // pages are shown again, each for longer, until the rows this test is about are disabled (Kit stage 6H-1)
     double wait = 0.1;
-    const auto pump = [&wait] { CFRunLoopRunInMode (kCFRunLoopDefaultMode, wait, false); };
+    const auto pump = [&wait] { fmtest::os::runMessageLoopFor ((int) (wait * 1000.0)); };
     ed->getHeader().viewSwitch.button (1).triggerClick();
     pump();
     std::vector<ui::ValueSlider*> sliders;
@@ -1626,7 +1627,7 @@ FM_TEST ("export", "Export completes the extension and never replaces a file the
         CHECK (description (t.file ("g.fmlume")) == "Keep Me");
     }
     int temporaries = 0;
-    for (auto& e : fs::directory_iterator (t.path)) temporaries += e.path().extension() == ".tmp" ? 1 : 0;
+    for (auto& e : fs::directory_iterator (pathFromUtf8 (t.path))) temporaries += e.path().extension() == ".tmp" ? 1 : 0;
     CHECK (temporaries == 0);
 }
 

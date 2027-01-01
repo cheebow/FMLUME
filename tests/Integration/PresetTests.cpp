@@ -221,9 +221,9 @@ FM_TEST ("integration", "PRS-03 broken, unknown-version and extreme presets are 
     int validCount = 0, brokenCount = 0;
     std::error_code ec;
     for (auto& it : fs::directory_iterator (fixtures + "/valid", ec))
-        if (it.path().extension() == ".fmlume") { Preset q; std::string e; CHECK (PresetManager::importFrom (it.path().string(), q, &e)); if (! e.empty()) std::printf ("    %s: %s\n", it.path().filename().c_str(), e.c_str()); ++validCount; }
+        if (it.path().extension() == ".fmlume") { Preset q; std::string e; CHECK (PresetManager::importFrom (it.path().string(), q, &e)); if (! e.empty()) std::printf ("    %s: %s\n", it.path().filename().string().c_str(), e.c_str()); ++validCount; }
     for (auto& it : fs::directory_iterator (fixtures + "/broken", ec))
-        if (it.path().extension() == ".fmlume") { Preset q; std::string e; const bool ok = PresetManager::importFrom (it.path().string(), q, &e); CHECK (! ok); if (ok) std::printf ("    accepted broken fixture %s\n", it.path().filename().c_str()); ++brokenCount; }
+        if (it.path().extension() == ".fmlume") { Preset q; std::string e; const bool ok = PresetManager::importFrom (it.path().string(), q, &e); CHECK (! ok); if (ok) std::printf ("    accepted broken fixture %s\n", it.path().filename().string().c_str()); ++brokenCount; }
     CHECK (validCount >= 1);
     CHECK (brokenCount >= 10);
 }

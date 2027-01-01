@@ -1,6 +1,8 @@
 // Regression tests of the maintenance update: safe file writing and the guards of the user preset
 // folder (LEGACY-006, LEGACY-012). Everything happens in a temporary folder of its own.
 #include "TestFramework.h"
+#include "TestOs.h"
+#include "Core/Utf8Path.h"
 #include "Core/Json.h"
 #include "Core/Templates.h"
 #include "Presets/PresetManager.h"
@@ -16,8 +18,10 @@
 #include <thread>
 #include <condition_variable>
 #include <mutex>
-#include <sys/stat.h>
-#include <unistd.h>
+#if ! defined (_WIN32)
+ #include <sys/stat.h>
+ #include <unistd.h>
+#endif
 
 using namespace fmlume;
 namespace fs = std::filesystem;
@@ -39,7 +43,7 @@ struct TempDir
         std::error_code ec;
         fs::remove_all (path, ec);
     }
-    std::string file (const std::string& name) const { return path + "/" + name; }
+    std::string file (const std::string& name) const { return path + kPathSeparator + name; }
     std::string path;
 };
 
@@ -162,10 +166,12 @@ FM_TEST ("files", "SafeFile: a new file never replaces anything; a failed write 
     // A symbolic link planted under the temporary name is not written through.
     fs::remove (collision);
     spit (t.file ("victim.txt"), "victim");
-    fs::create_symlink (t.file ("victim.txt"), collision);
-    faults.temporaryNameCollisions = 2;
-    CHECK (files::writeFile (target, "five", files::PublishMode::over).ok());
-    CHECK (slurp (t.file ("victim.txt")) == "victim");
+    if (fmtest::os::makeSymlink (t.file ("victim.txt"), collision))
+    {
+        faults.temporaryNameCollisions = 2;
+        CHECK (files::writeFile (target, "five", files::PublishMode::over).ok());
+        CHECK (slurp (t.file ("victim.txt")) == "victim");
+    }
     faults.reset();
 }
 
@@ -180,6 +186,10 @@ FM_TEST ("files", "SafeFile: the fallbacks for disks without exclusive rename or
         faults.noHardLinks = level >= 2;
         // The last fallback (reserving the name) is only used while the folder lock is held.
         std::unique_ptr<files::FolderLock> lock;
+       #if defined (_WIN32)
+        // (the Kit has no hard link step there: without exclusive rename it goes straight to the last fallback)
+        if (level == 1) lock = std::make_unique<files::FolderLock> (t.path, "The folder");
+       #endif
         if (level == 2) lock = std::make_unique<files::FolderLock> (t.path, "The folder");
         const std::string target = t.file ("f" + std::to_string (level) + ".txt");
         CHECK (files::writeFile (target, "first", files::PublishMode::asNew).ok());
@@ -252,7 +262,7 @@ FM_TEST ("files", "FolderLock excludes a second holder, also inside one process,
     }
     for (int error : { ENOTSUP, ENOLCK, EIO })
     {
-        faults.lockError = error;
+        faults.lockError = fmtest::os::nativeError (error);
         files::FolderLock failing (t.path, "The folder");
         CHECK (! failing.held);
         CHECK (failing.reason.find ("nothing was changed") != std::string::npos);
@@ -425,7 +435,7 @@ FM_TEST ("presetguard", "When the folder lock cannot be taken nothing is changed
         // kind 0: another holder keeps the lock for the whole wait; kind 1: the disk has no locks
         std::unique_ptr<LockHolder> other;
         if (kind == 0) { other = std::make_unique<LockHolder> (t.path); CHECK (other->held); faults.lockWaitMilliseconds = 40; }
-        else faults.lockError = ENOTSUP;
+        else faults.lockError = fmtest::os::nativeError (ENOTSUP);
         Preset out;
         err.clear();
         CHECK (a.saveUser (sound (Category::Pad, "new"), "New", nullptr, &err) == PresetManager::SaveOutcome::failed);
@@ -512,23 +522,35 @@ FM_TEST ("presetguard", "K-1: a FIFO or a device in the user folder does not sto
     std::string err;
     CHECK (a.saveUser (sound (Category::Lead, "real"), "Real", nullptr, &err) == PresetManager::SaveOutcome::saved);
     const size_t listed = a.entries().size();
+   #if defined (_WIN32)
+    // No FIFOs in folders and no endless devices there: a folder and, where links can be made, a link to the device NUL.
+    fs::create_directories (t.file ("Pipe.fmlume"));
+    const bool links = fmtest::os::makeSymlink ("\\\\.\\NUL", t.file ("Zero.fmlume"));
+   #else
+    const bool links = true;
     ::alarm (30);
     CHECK (::mkfifo (t.file ("Pipe.fmlume").c_str(), 0600) == 0);
     CHECK (::symlink ("/dev/zero", t.file ("Zero.fmlume").c_str()) == 0);
+   #endif
     CHECK (PresetManager::exportAsNew (elsewhere.file ("Linked.fmlume"), sound (Category::Bell, "linked"), &err));
-    CHECK (::symlink (elsewhere.file ("Linked.fmlume").c_str(), t.file ("Linked.fmlume").c_str()) == 0);
+    if (links) CHECK (fmtest::os::makeSymlink (elsewhere.file ("Linked.fmlume"), t.file ("Linked.fmlume")));
     std::vector<std::string> errors;
     a.rescanUser (&errors);
     CHECK (a.entries().size() <= listed + 1);   // at most the linked preset: not the FIFO and not the device
     Preset in;
     CHECK (! PresetManager::importFrom (t.file ("Pipe.fmlume"), in, &err));
     CHECK (! PresetManager::importFrom (t.file ("Zero.fmlume"), in, &err));
-    CHECK (PresetManager::importFrom (t.file ("Linked.fmlume"), in, &err));
-    CHECK (in.meta.description == "linked");
+    if (links)
+    {
+        CHECK (PresetManager::importFrom (t.file ("Linked.fmlume"), in, &err));
+        CHECK (in.meta.description == "linked");
+    }
     // saving goes on working with those in the folder
     CHECK (a.saveUser (sound (Category::Pad, "more"), "More", nullptr, &err) == PresetManager::SaveOutcome::saved);
+   #if ! defined (_WIN32)
     ::alarm (0);
     ::unlink (t.file ("Pipe.fmlume").c_str());
+   #endif
 }
 
 FM_TEST ("presetguard", "A preset that could not be read back is not written (same size limit for reading and writing)")
