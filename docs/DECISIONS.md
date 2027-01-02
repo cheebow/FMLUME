@@ -790,4 +790,5 @@
 - **変えていないもの**: DSP、Factory 音色、パラメーター、状態とプリセットの形式、識別子、版。画面の変更は、Windows での文言（File Explorer）と、About の Audio Unit の項目を macOS だけにしたことの 2 つ。
 - **テスト**: OS ごとの部分を `tests/TestOs*` に分けた。期待値は変えていない。`files` の 1 件だけ、Windows ではロックを持って試す（「名前の変更はできないがハードリンクは作れるディスク」の段は、Shared の Windows の実装にない）。保存のテスト `paths` を足した。
 - **OS の間の音**: ビット一致は求めない。Windows での指紋の比較（`tests/Golden`、macOS で採った値）は、今までの許容差で合格する。差を受け入れる基準は、macOS での比較の後に決める。差をなくすために、DSP やコンパイラーの設定を変えない。
-- **互換性影響**: なし（macOS 版の動作は変えていない。Shared の更新を含む macOS での回帰は、次の工程で行う）。
+- **互換性影響**: なし（macOS 版の動作は変えていない。M10-4C で、公開版 0.2.1 と音・状態がビット一致することを確かめた）。
+- **macOS のテストのリンク**（M10-4C）: `FMLUMETests` に CoreFoundation をリンクする。OS ごとに分けた `TestOsPosix.cpp` が RunLoop を使うため。テストだけの変更。
