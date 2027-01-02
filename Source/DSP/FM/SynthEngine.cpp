@@ -1455,7 +1455,10 @@ void SynthEngine::process (float* left, float* right, int n, const MidiEvent* ev
     }
 
     // Musical clock: host position while playing, otherwise a free-running internal clock.
-    const bool hostPlaying = transport.valid && transport.playing;
+    // A host position that is not a usable number (NaN, infinite, absurdly large) is treated as "no host position":
+    // the arpeggiator walks the step grid from it, and would never reach the end of the block.
+    const bool hostPositionUsable = std::isfinite (transport.ppq) && std::fabs (transport.ppq) < 1.0e9;
+    const bool hostPlaying = transport.valid && transport.playing && hostPositionUsable;
     d.bpmNow = transport.valid && transport.bpm > 1.0 ? std::min (transport.bpm, 999.0) : 120.0;
     const double bps = d.bpmNow / 60.0 / d.sr;
     double ppq = hostPlaying ? transport.ppq : d.freePpq;

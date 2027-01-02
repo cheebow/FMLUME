@@ -2,6 +2,8 @@
 #include "TestUtil.h"
 #include "Core/Templates.h"
 
+#include <limits>
+
 using namespace fmtest;
 
 namespace
@@ -947,4 +949,80 @@ FM_TEST ("dsp", "Review: switching to mono while keys are held leaves no voice s
     e.process (l.data(), r.data(), 256, off, 2, h, {});
     for (int i = 0; i < 400; ++i) e.process (l.data(), r.data(), 256, nullptr, 0, h, {});
     CHECK (e.getActiveVoiceCount() == 0);
+}
+
+FM_TEST ("dsp", "M10-RT: a host position that is not a usable number neither stalls the engine nor silences it")
+{
+    // Before the fix, one block with such a position never returned while the arpeggiator was on (the step walk had
+    // no end), and with a tempo-synced Voice LFO it left a non-finite value in the output filter: silence until prepare().
+    const double sr = 48000.0;
+    const int block = 256;
+    const double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
+    for (const double bad : { nan, inf, -inf, 1.0e300, -1.0e300 })
+        for (const int mode : { 0, 1, 2 }) // 0: arp on. 1: tempo-synced Voice LFO on the pitch. 2: the bad block while the arp is off, then host stopped + arp on
+        {
+            PatchData d = makeInitPatchData();
+            if (mode == 1)
+            {
+                d.sound.engine.voiceLfo.sync = true;
+                auto& route = d.sound.matrix[0];
+                route.source = ModSource::VoiceLFO;
+                route.target = pc::pitch;
+                route.depth = 0.2f;
+                route.enabled = true;
+            }
+            SynthEngine e;
+            e.prepare (sr, block);
+            CHECK (e.setPatch (d));
+            HostParams h;
+            h.arpEnabled = mode == 0;
+            TransportInfo t;
+            t.valid = t.playing = true;
+            t.bpm = 120.0;
+            std::vector<float> l ((size_t) block), r ((size_t) block);
+            bool finite = true;
+            auto run = [&] (const MidiEvent* ev, int numEv) {
+                e.process (l.data(), r.data(), block, ev, numEv, h, t);
+                float p = 0.0f;
+                for (int i = 0; i < block; ++i)
+                {
+                    finite = finite && std::isfinite (l[(size_t) i]) && std::isfinite (r[(size_t) i]);
+                    p = std::max (p, std::fabs (l[(size_t) i]));
+                }
+                if (t.playing && std::isfinite (t.ppq)) t.ppq += block * t.bpm / 60.0 / sr;
+                return p;
+            };
+            auto runFor = [&] (double seconds) {
+                float p = 0.0f;
+                for (int i = 0; i < (int) (seconds * sr / block); ++i) p = std::max (p, run (nullptr, 0));
+                return p;
+            };
+            MidiEvent on = noteOn (60, 100);
+            run (&on, 1);
+            CHECK (runFor (0.3) > 0.01f);
+
+            const double good = t.ppq;
+            t.ppq = bad;
+            MidiEvent second = noteOn (64, 100);
+            run (&second, 1);                       // must return
+            t.ppq = good;
+            if (mode == 2)
+            {
+                t.playing = false;
+                run (nullptr, 0);
+                h.arpEnabled = true;
+                MidiEvent third = noteOn (67, 100);
+                run (&third, 1);                    // must return: the free-running clock did not keep the bad position
+            }
+            CHECK (runFor (0.5) > 0.01f);           // still sounding with a usable position again
+
+            MidiEvent off = MidiEvent();
+            off.type = MidiEvent::AllSoundOff;
+            run (&off, 1);
+            runFor (0.5);
+            MidiEvent later = noteOn (72, 100);
+            run (&later, 1);
+            CHECK (runFor (0.5) > 0.01f);           // a new note sounds
+            CHECK (finite);
+        }
 }
