@@ -170,6 +170,7 @@ private:
     std::atomic<float> uiBend { 0.0f }, uiMod { 0.0f }, midiBend { 0.0f }, midiMod { 0.0f };
     std::atomic<bool> uiBendDirty { false }, uiModDirty { false }, midiBendDirty { false }, midiModDirty { false };
     std::atomic<bool> wasBypassed { false };
+    std::atomic<int> restoringState { 0 };  // setStateInformation calls in the middle of their transaction: processBlock keeps the events and is silent
     KeyboardDisplayFeed keyboardDisplay;
 
     std::vector<fmlume::MidiEvent> eventBuffer;

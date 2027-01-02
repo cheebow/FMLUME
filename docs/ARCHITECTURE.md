@@ -52,7 +52,7 @@ UI ──edit()──▶ PatchController (Canonical Model, Undo)
                                                                          └ それ以外 → 次のリングスロットへ（新世代）
 APVTS（ホスト公開24パラメーター） ──atomic読み出し──────────▶ HostParams（毎ブロック）
 UI鍵盤 / 試聴 ──juce::AbstractFifo（ロックフリー）────────▶ MidiEvent（古い Note On は捨てる。Note Off は失わない）
-状態保存/復元 ── modelMutex（非RT同士のみ）── suspendProcessing で一括反映 ── ロックを離してからホストへ通知（HostNotifier）
+状態保存/復元 ── modelMutex（非RT同士のみ）── その間のブロックは無音にして一括反映（MIDI は次のブロックへ持ち越す。D-100） ── ロックを離してからホストへ通知（HostNotifier）
 ```
 
 ### 状態とホストへの通知（State and host notification、D-064）

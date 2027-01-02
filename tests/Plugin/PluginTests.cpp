@@ -1753,3 +1753,90 @@ FM_TEST ("soundswitch", "A state restored before or after prepareToPlay, or whil
         CHECK (out[0] == out[1]);
     }
 }
+
+// ================================================================================ M10-RT-3A
+namespace
+{
+// One audio callback as JUCE's VST3 and AU wrappers make it: under the callback lock, and without
+// calling the processor while it is suspended (silence; the MIDI of that block is thrown away).
+bool wrapperBlock (FmlumeAudioProcessor& p, juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    const juce::ScopedLock sl (p.getCallbackLock());
+    const bool skipped = p.isSuspended();
+    if (skipped) buffer.clear(); else p.processBlock (buffer, midi);
+    midi.clear();
+    return skipped;
+}
+// `seconds` of such callbacks; returns the RMS of the last 0.25 s.
+double wrapperRun (FmlumeAudioProcessor& p, double seconds, juce::MidiBuffer* first = nullptr)
+{
+    juce::AudioBuffer<float> buffer (2, 512);
+    juce::MidiBuffer midi;
+    const int blocks = juce::jmax (1, (int) (seconds * 48000.0 / 512));
+    double sum = 0.0;
+    int n = 0;
+    for (int i = 0; i < blocks; ++i)
+    {
+        buffer.clear();
+        if (i == 0 && first != nullptr) midi.swapWith (*first);
+        wrapperBlock (p, buffer, midi);
+        if (i >= blocks - 23)
+            for (int s = 0; s < 512; ++s) { sum += (double) buffer.getSample (0, s) * buffer.getSample (0, s) + (double) buffer.getSample (1, s) * buffer.getSample (1, s); ++n; }
+    }
+    return std::sqrt (sum / juce::jmax (1, n));
+}
+} // namespace
+
+FM_TEST ("state", "M10-RT-3A: a Note Off that arrives in an audio block during a project-state restore is not lost (no hanging note)")
+{
+    // The host restores a state on one thread while the audio runs on another. To make an audio block fall
+    // into the restore every time, the test holds the model (as the editor does for an edit) so that the
+    // restore waits in the middle of its work.
+    for (int what = 0; what < 4; ++what)
+    {
+        auto p = sustaining();
+        const auto blob = blobFor (Category::Pad);
+        juce::MidiBuffer on;
+        on.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+        if (what == 1) on.addEvent (juce::MidiMessage::controllerEvent (1, 64, 127), 1); // held by the pedal as well
+        CHECK (wrapperRun (*p, 0.5, &on) > kSounding);
+
+        std::thread host;
+        p->withModel ([&] (PatchController&) {
+            host = std::thread ([&] { restore (*p, blob); });
+            std::this_thread::sleep_for (std::chrono::milliseconds (200)); // the restore has started and waits for the model
+            juce::AudioBuffer<float> buffer (2, 512);
+            juce::MidiBuffer midi;
+            if (what == 2)
+            {
+                // a key pressed and released inside the restore
+                midi.addEvent (juce::MidiMessage::noteOn (1, 67, (juce::uint8) 100), 3);
+                midi.addEvent (juce::MidiMessage::noteOff (1, 67), 300);
+            }
+            // more events than can be kept for the next block, the Note Off after them: everything is released instead
+            if (what == 3) for (int i = 0; i < 100; ++i) midi.addEvent (juce::MidiMessage::controllerEvent (1, 1, i), i);
+            midi.addEvent (juce::MidiMessage::noteOff (1, 60), 100);
+            if (what == 1) midi.addEvent (juce::MidiMessage::controllerEvent (1, 64, 0), 101);
+            int heapCalls = 0;
+            {
+                fmtest::AllocationScope scope;
+                wrapperBlock (*p, buffer, midi);
+                heapCalls = scope.count();
+            }
+            CHECK (heapCalls == 0);
+            // that block is silent, as it always was
+            CHECK (buffer.getMagnitude (0, 512) == 0.0f);
+            return 0;
+        });
+        host.join();
+        CHECK (p->takeStateError().isEmpty());
+        CHECK (wrapperRun (*p, 14.0) < kSilent); // (longer than the release)
+        // and it plays normally afterwards
+        juce::MidiBuffer again;
+        again.addEvent (juce::MidiMessage::noteOn (1, 62, (juce::uint8) 100), 0);
+        CHECK (wrapperRun (*p, 0.5, &again) > kSounding);
+        juce::MidiBuffer off;
+        off.addEvent (juce::MidiMessage::noteOff (1, 62), 0);
+        CHECK (wrapperRun (*p, 14.0, &off) < kSilent);
+    }
+}

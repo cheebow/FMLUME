@@ -457,6 +457,16 @@ void FmlumeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     midi.clear();
     if (numCh == 0) return;
 
+    if (restoringState.load (std::memory_order_acquire) != 0)
+    {
+        // A project state is being restored (setStateInformation): this block is silent, and the engine is not run.
+        // Its events are kept for the next block (the engine's own queue for blocks without samples; if they do not
+        // fit, it releases everything): a Note Off that arrives just now is not lost, so its note does not hang.
+        engine.process (nullptr, nullptr, 0, eventBuffer.data(), numEvents, HostParams {}, TransportInfo {});
+        buffer.clear();
+        return;
+    }
+
     const HostParams host = currentHostParams();
     TransportInfo transport;
     if (auto* ph = getPlayHead())
@@ -533,13 +543,20 @@ void FmlumeAudioProcessor::setStateInformation (const void* data, int sizeInByte
     bool edited = false;
     if (! stateFromJson (json, preset, host, &error, &warnings, &edited)) { refuse (juce::String (juce::CharPointer_UTF8 (error.c_str()))); return; }
 
-    // Apply as one transaction: audio is suspended (silence) while parameters and patch change together.
+    // Apply as one transaction: the audio is silent while parameters and patch change together (processBlock
+    // does not run the engine while `restoringState` is set). JUCE's suspendProcessing is not used for this:
+    // the wrappers do not call processBlock at all then, and the MIDI of such a block, a Note Off included,
+    // would be lost (D-100). The callback lock is taken as suspendProcessing takes it, and for as long: a
+    // block that is being processed right now ends before anything changes.
     // The patch goes first: if it is refused, no host parameter has been touched either.
     // Everything happens on the calling thread and is complete on return (no message loop needed).
     // The host hears about the parameters after modelMutex is released (`notifications` is declared
     // before the lock), and still before this function returns.
     HostNotifier::Deferral notifications (hostNotifier);
-    suspendProcessing (true);
+    {
+        const juce::ScopedLock sl (getCallbackLock());
+        restoringState.fetch_add (1, std::memory_order_acq_rel);
+    }
     bool applied = false;
     juce::String refusal;
     {
@@ -561,7 +578,10 @@ void FmlumeAudioProcessor::setStateInformation (const void* data, int sizeInByte
             if (refusal.isEmpty()) refusal = "the sound was refused";
         }
     }
-    suspendProcessing (false);
+    {
+        const juce::ScopedLock sl (getCallbackLock());
+        restoringState.fetch_sub (1, std::memory_order_acq_rel);
+    }
     if (! applied) { refuse (refusal); return; }
     modelVersion.fetch_add (1);
 }
